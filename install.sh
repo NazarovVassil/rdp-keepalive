@@ -26,11 +26,13 @@ LABEL="com.local.rdp-keepalive"
 SOURCE_BIN="$PWD/bin/rdp-keepalive"
 
 SYSTEM=0
+NO_PROBE=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --system) SYSTEM=1 ;;
-        --user)   SYSTEM=0 ;;
-        *) echo "unknown option: $1 (use --system or --user)" >&2; exit 1 ;;
+        --system)   SYSTEM=1 ;;
+        --user)     SYSTEM=0 ;;
+        --no-probe) NO_PROBE=1 ;;
+        *) echo "unknown option: $1 (use --system, --user or --no-probe)" >&2; exit 1 ;;
     esac
     shift
 done
@@ -106,7 +108,68 @@ job_loaded() {
     launchctl print "gui/$UID_NOW/$LABEL" >/dev/null 2>&1
 }
 
+# --- calibration --------------------------------------------------------------
+
+# Ask whether the click point is right, and let the user measure it by hand.
+# Skipped when there is no terminal (scripts, agents) or --no-probe is given.
+calibrate() {
+    local bin="$1"
+    [ -t 0 ] || return 0
+    [ "$NO_PROBE" -eq 1 ] && return 0
+
+    local capture
+    if ! capture="$("$bin" --capture 2>/dev/null)" || [ -z "$capture" ]; then
+        echo "no RDP session visible; skipping the probe"
+        return 0
+    fi
+
+    local mode="windowed"
+    printf '%s\n' "$capture" | grep -q '(full screen)' && mode="full screen"
+
+    printf '\nProbe the Start button before installing (%s session)? [Y/n] ' "$mode"
+    local answer
+    read -r answer || return 0
+    case "$answer" in n|N) return 0 ;; esac
+
+    while true; do
+        local out
+        out="$("$bin" --probe --at "$AT" --at-windowed "$AT_WINDOWED" 2>&1 || true)"
+        printf '%s\n' "$out" | grep -E '^(session|offset|screen pt)' | sed 's/^/  /'
+
+        if printf '%s' "$out" | grep -q 'did NOT move'; then
+            echo "  synthetic input is blocked: grant Accessibility to Terminal.app,"
+            echo "  or choose [m]easure (works without permission)."
+        fi
+
+        printf '  Cursor on Start? [Y]es, [m]easure by hand, [s]kip: '
+        read -r answer || return 0
+        case "$answer" in
+            ""|y|Y)
+                local current
+                if [ "$mode" = "full screen" ]; then current="$AT"; else current="$AT_WINDOWED"; fi
+                echo "  saved $mode offset $current"
+                return 0
+                ;;
+            m|M)
+                printf '  Hover the Start button in the session, then press Enter… '
+                read -r _ || return 0
+                local measured
+                measured="$("$bin" --capture 2>/dev/null | sed -n 's/^offset now  *//p' | head -1)"
+                if [ -n "$measured" ]; then
+                    if [ "$mode" = "full screen" ]; then AT="$measured"; else AT_WINDOWED="$measured"; fi
+                    echo "  using $measured for $mode"
+                else
+                    echo "  could not read the pointer; try again"
+                fi
+                ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
 # --- install files ------------------------------------------------------------
+
+calibrate "$SOURCE_BIN"
 
 TMP_PLIST="$(mktemp -t rdpk-plist)"
 ERR="$(mktemp -t rdpk-err)"
@@ -216,7 +279,7 @@ if [ "$started" -eq 1 ]; then
     echo "  binary: $BIN"
     echo "  plist:  $PLIST"
     echo "  at:     $AT (full screen) / $AT_WINDOWED (windowed)"
-    if codesign -dv "$BIN" 2>&1 | grep -q "Authority=rdp-keepalive signing"; then
+    if ! codesign -dv "$BIN" 2>&1 | grep -q "Signature=adhoc"; then
         echo "  signing: stable (Accessibility grant survives rebuilds)"
     else
         echo "  signing: ad-hoc (re-approve Accessibility after rebuilds;"

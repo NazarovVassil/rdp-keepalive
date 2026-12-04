@@ -59,6 +59,19 @@ If `./install.sh` fails to register the agent:
 
 `./install.sh` offers the sudo retry itself when run in a terminal.
 
+Before installing, the script offers to **probe the Start button**. It moves
+the pointer to the current target and asks whether it landed on the button:
+
+- `Y` — accept the current offset (`27,38` full screen, `32,32` windowed)
+- `m` — measure by hand: hover the real Start button in the session, press
+  Enter, and the script reads the pointer and stores the offset for the
+  detected mode. This works even when synthetic input is blocked.
+- `s` — skip
+
+The mode (full screen or windowed) is detected automatically and only that
+offset is updated. `--no-probe` skips the question, and it is skipped anyway
+when there is no terminal (scripts, launchd).
+
 **Home directory on an external volume?** launchd may refuse to load a job
 whose plist or program lives there (`5: Input/output error`), even from the
 right domain. Install the system-wide layout instead, which keeps both files on
