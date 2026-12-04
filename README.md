@@ -1,8 +1,8 @@
 # rdp-keepalive
 
-Keeps a Microsoft **Windows App** (formerly Remote Desktop) session from timing
-out by clicking the Windows Start button: a left click opens the Start menu, a
-left click one second later closes it again.
+This is a macOS service that keeps a Microsoft Windows App (formerly Remote
+Desktop) session from timing out by clicking the Windows Start button: a left
+click opens the Start menu, a left click one second later closes it again.
 
 It runs as a background service until you stop it, and waits a **random 5 to
 10 minutes** between click pairs. Before every cycle it checks that a session
