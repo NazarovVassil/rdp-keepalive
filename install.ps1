@@ -54,11 +54,35 @@ if (-not ($groups | Select-String -Quiet -SimpleMatch 'S-1-16-8192')) {
     Write-Warning 'this shell is not running at medium integrity; run install.ps1 from a normal PowerShell window, or the task may not be able to click.'
 }
 
+# A running service holds the binaries open, and a re-registered task can leave an
+# orphan behind, so stop both before replacing anything.
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+}
+Get-Process -Name 'rdp-keepalive-launcher', 'rdp-keepalive' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 600
+
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-Copy-Item -LiteralPath $SourceExe -Destination $Exe -Force
+
+function Copy-WithRetry {
+    param([string]$Source, [string]$Target)
+
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        try {
+            Copy-Item -LiteralPath $Source -Destination $Target -Force
+            return
+        }
+        catch {
+            if ($attempt -eq 6) { throw "could not replace $Target; stop rdp-keepalive and try again ($($_.Exception.Message))" }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
+Copy-WithRetry -Source $SourceExe -Target $Exe
 
 if (Test-Path -LiteralPath $SourceLauncher) {
-    Copy-Item -LiteralPath $SourceLauncher -Destination $LauncherExe -Force
+    Copy-WithRetry -Source $SourceLauncher -Target $LauncherExe
 }
 
 # Clear any Low label carried over from the build folder.
