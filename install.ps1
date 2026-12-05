@@ -26,7 +26,8 @@ param(
     [string]$IntervalMin = $env:INTERVAL_MIN,
     [string]$IntervalMax = $env:INTERVAL_MAX,
     [switch]$NoProbe,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Startup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -120,15 +121,44 @@ $settings = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
-Start-ScheduledTask -TaskName $TaskName
+$registered = $false
+if (-not $Startup) {
+    try {
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+        Start-ScheduledTask -TaskName $TaskName
+        $registered = $true
 
-$task = Get-ScheduledTask -TaskName $TaskName
-$info = Get-ScheduledTaskInfo -TaskName $TaskName
+        $task = Get-ScheduledTask -TaskName $TaskName
+        $info = Get-ScheduledTaskInfo -TaskName $TaskName
+        Write-Host "installed task '$TaskName' ($($task.State))"
+        Write-Host "  trigger:  at logon for $env:USERDOMAIN\$env:USERNAME"
+        Write-Host "  last run: $($info.LastRunTime)"
+    }
+    catch {
+        Write-Warning "could not register the scheduled task: $($_.Exception.Message)"
+        Write-Warning 'falling back to a Startup-folder shortcut, which needs no Task Scheduler access.'
+    }
+}
 
-Write-Host "installed task '$TaskName' ($($task.State))"
+if (-not $registered) {
+    $startupDir = [Environment]::GetFolderPath('Startup')
+    $shortcutPath = Join-Path $startupDir 'rdp-keepalive.lnk'
+
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($shortcutPath)
+    $shortcut.TargetPath = $Exe
+    $shortcut.Arguments = $arguments
+    $shortcut.WorkingDirectory = $InstallDir
+    $shortcut.WindowStyle = 7
+    $shortcut.Description = 'Keeps the RDP session alive'
+    $shortcut.Save()
+
+    Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory $InstallDir -WindowStyle Hidden
+    Write-Host "installed Startup shortcut: $shortcutPath"
+    Write-Host '  it starts at your next logon; the process was started now.'
+}
+
+Write-Host ''
 Write-Host "  program:  $Exe $arguments"
-Write-Host "  trigger:  at logon for $env:USERDOMAIN\$env:USERNAME"
-Write-Host "  last run: $($info.LastRunTime)"
 Write-Host ''
 Write-Host 'Remove it with: powershell -ExecutionPolicy Bypass -File .\uninstall.ps1'

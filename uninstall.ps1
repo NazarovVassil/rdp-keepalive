@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $TaskName = 'rdp-keepalive'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\rdp-keepalive'
+$ShortcutPath = Join-Path ([Environment]::GetFolderPath('Startup')) 'rdp-keepalive.lnk'
 
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -18,6 +19,11 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
 }
 else {
     Write-Host "no task named '$TaskName'"
+}
+
+if (Test-Path -LiteralPath $ShortcutPath) {
+    Remove-Item -LiteralPath $ShortcutPath -Force
+    Write-Host "removed Startup shortcut: $ShortcutPath"
 }
 
 # Nothing should outlive the task; a stray process would keep clicking.
