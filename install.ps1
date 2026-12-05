@@ -109,6 +109,20 @@ if ($IntervalMin) { $arguments += " --interval-min $IntervalMin" }
 if ($IntervalMax) { $arguments += " --interval-max $IntervalMax" }
 if ($Force) { $arguments += ' --force' }
 
+# The same settings, written where the program reads them by default, so
+# running it by hand needs no flags at all.
+$configDir = Join-Path $env:LOCALAPPDATA 'rdp-keepalive'
+$configPath = Join-Path $configDir 'config'
+New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+
+$config = @('# rdp-keepalive settings, written by install.ps1')
+$config += 'anchor=' + $Anchor
+if ($At) { $config += 'at=' + $At }
+if ($AtWindowed) { $config += 'at-windowed=' + $AtWindowed }
+if ($IntervalMin) { $config += 'interval-min=' + $IntervalMin }
+if ($IntervalMax) { $config += 'interval-max=' + $IntervalMax }
+Set-Content -LiteralPath $configPath -Value $config -Encoding ASCII
+
 $action = New-ScheduledTaskAction -Execute $Exe -Argument $arguments -WorkingDirectory $InstallDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $settings = New-ScheduledTaskSettingsSet `
@@ -160,5 +174,9 @@ if (-not $registered) {
 
 Write-Host ''
 Write-Host "  program:  $Exe $arguments"
+Write-Host "  settings: $configPath"
+Write-Host ''
+Write-Host 'Run it by hand now without repeating the settings, for example:'
+Write-Host "  & '$Exe' --probe"
 Write-Host ''
 Write-Host 'Remove it with: powershell -ExecutionPolicy Bypass -File .\uninstall.ps1'

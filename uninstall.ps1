@@ -35,4 +35,10 @@ if ($Purge) {
         Remove-Item -LiteralPath $InstallDir -Recurse -Force
         Write-Host "removed $InstallDir"
     }
+
+    $configDir = Join-Path $env:LOCALAPPDATA 'rdp-keepalive'
+    if (Test-Path -LiteralPath $configDir) {
+        Remove-Item -LiteralPath $configDir -Recurse -Force
+        Write-Host "removed $configDir"
+    }
 }

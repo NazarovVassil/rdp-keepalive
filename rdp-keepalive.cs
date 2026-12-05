@@ -371,16 +371,118 @@ namespace RdpKeepAlive
             }
         }
 
+        /// Settings written at install time, applied before the command line so
+        /// a plain `rdp-keepalive --probe` uses them. Precedence, lowest first:
+        /// built-in defaults, this file, INTERVAL_MIN/INTERVAL_MAX, arguments.
+        public string ConfigPath;
+
+        private static string DefaultConfigPath()
+        {
+            try
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrEmpty(local))
+                    return Path.Combine(Path.Combine(local, "rdp-keepalive"), "config");
+            }
+            catch (Exception)
+            {
+            }
+
+            return null;
+        }
+
         public static Options Parse(string[] args)
         {
             Options o = new Options();
+
+            string requested = FindConfigArgument(args);
+            string configPath = requested ?? DefaultConfigPath();
+
+            if (requested != null && (configPath == null || !File.Exists(configPath)))
+                throw new UsageException("config file not found: " + requested);
+
+            if (configPath != null && File.Exists(configPath))
+            {
+                o.ConfigPath = configPath;
+                try
+                {
+                    o.Apply(ReadConfigArguments(configPath));
+                }
+                catch (UsageException error)
+                {
+                    throw new UsageException("config " + configPath + ": " + error.Message);
+                }
+            }
+
+            o.ApplyEnvironment();
+            o.Apply(args);
+
+            if (o.IntervalMinSeconds <= 0 || o.IntervalMaxSeconds <= 0)
+                throw new UsageException("intervals must be positive");
+            if (o.IntervalMaxSeconds < o.IntervalMinSeconds)
+                throw new UsageException("--interval-max must not be smaller than --interval-min");
+            if (o.GapSeconds < 0)
+                throw new UsageException("--gap must not be negative");
+
+            return o;
+        }
+
+        private static string FindConfigArgument(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--config")
+                {
+                    if (i + 1 >= args.Length)
+                        throw new UsageException("missing value for --config");
+                    return args[i + 1];
+                }
+
+                if (args[i].StartsWith("--config=", StringComparison.Ordinal))
+                    return args[i].Substring("--config=".Length);
+            }
+
+            return null;
+        }
+
+        private static string[] ReadConfigArguments(string path)
+        {
+            List<string> result = new List<string>();
+            string[] lines = File.ReadAllLines(path);
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';')
+                    continue;
+
+                int split = line.IndexOf('=');
+                if (split <= 1)
+                    throw new UsageException("line " + (i + 1) + ": expected key=value");
+
+                string key = line.Substring(0, split).Trim();
+                string value = line.Substring(split + 1).Trim();
+                result.Add("--" + key);
+                result.Add(value);
+            }
+
+            return result.ToArray();
+        }
+
+        private void ApplyEnvironment()
+        {
             string intervalMin = Environment.GetEnvironmentVariable("INTERVAL_MIN");
             string intervalMax = Environment.GetEnvironmentVariable("INTERVAL_MAX");
 
             if (!string.IsNullOrEmpty(intervalMin))
-                o.IntervalMinSeconds = ParseDuration(intervalMin, "--interval-min");
+                IntervalMinSeconds = ParseDuration(intervalMin, "--interval-min");
             if (!string.IsNullOrEmpty(intervalMax))
-                o.IntervalMaxSeconds = ParseDuration(intervalMax, "--interval-max");
+                IntervalMaxSeconds = ParseDuration(intervalMax, "--interval-max");
+        }
+
+        private void Apply(string[] args)
+        {
+            Options o = this;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -485,6 +587,11 @@ namespace RdpKeepAlive
                     case "--at-only":
                         o.AtOnly = true;
                         break;
+                    case "--config":
+                        // Already read before arguments; accept and ignore so it
+                        // can appear in the same command line.
+                        Value();
+                        break;
                     case "--duration":
                         o.DurationSeconds = ParseDuration(Value(), arg);
                         break;
@@ -516,15 +623,6 @@ namespace RdpKeepAlive
 
                 i = cursor;
             }
-
-            if (o.IntervalMinSeconds <= 0 || o.IntervalMaxSeconds <= 0)
-                throw new UsageException("intervals must be positive");
-            if (o.IntervalMaxSeconds < o.IntervalMinSeconds)
-                throw new UsageException("--interval-max must not be smaller than --interval-min");
-            if (o.GapSeconds < 0)
-                throw new UsageException("--gap must not be negative");
-
-            return o;
         }
 
         private static Anchor ParseAnchor(string value)
@@ -814,6 +912,7 @@ namespace RdpKeepAlive
 
             Console.WriteLine(string.Format("permission     {0}", permission));
             Console.WriteLine(string.Format("client         {0}", clientRunning ? "running" : "not running"));
+            Console.WriteLine("settings       " + SettingsSummary(options));
             Console.WriteLine();
 
             List<WindowInfo> interesting = new List<WindowInfo>();
@@ -1840,6 +1939,26 @@ namespace RdpKeepAlive
             Native.SetProcessDPIAware();
         }
 
+        // Describes where the click settings came from and what they are, so a
+        // stale config file cannot silently disagree with the task.
+        private static string SettingsSummary(Options options)
+        {
+            string anchor = options.Anchor == Anchor.BottomLeft ? "bottom-left" : "top-left";
+            string origin = string.IsNullOrEmpty(options.ConfigPath)
+                ? "defaults"
+                : options.ConfigPath;
+
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "anchor {0}, at {1},{2}, at-windowed {3},{4} (from {5})",
+                anchor,
+                options.At.X,
+                options.At.Y,
+                options.AtWindowed.X,
+                options.AtWindowed.Y,
+                origin);
+        }
+
         private static void PrintUsage(System.IO.TextWriter writer)
         {
             writer.WriteLine("usage: rdp-keepalive [options]");
@@ -1871,6 +1990,7 @@ namespace RdpKeepAlive
             writer.WriteLine("  --probe                move the pointer to the target, no click");
             writer.WriteLine("  --capture              print pointer / session origin / offsets");
             writer.WriteLine("  --at-only              with --capture: print just x,y for the anchor");
+            writer.WriteLine("  --config path          settings file (default %LOCALAPPDATA%\\rdp-keepalive\\config)");
             writer.WriteLine("  --duration t           stop after this long");
             writer.WriteLine("  --force                skip the integrity-level check");
             writer.WriteLine("  --no-probe             skip the diagnostic hint");
