@@ -788,6 +788,21 @@ namespace RdpKeepAlive
 
         private static void LogCrash(object error)
         {
+            Record(error.ToString());
+        }
+
+        // One auditable line per event: stderr when it exists, and the log file
+        // always, so a service that never clicks can say why.
+        private static void Record(string message)
+        {
+            try
+            {
+                Console.Error.WriteLine(message);
+            }
+            catch (Exception)
+            {
+            }
+
             try
             {
                 string path = LogPath();
@@ -805,7 +820,7 @@ namespace RdpKeepAlive
                     path,
                     DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) +
                     " " +
-                    error +
+                    message +
                     Environment.NewLine);
             }
             catch (Exception)
@@ -1100,6 +1115,8 @@ namespace RdpKeepAlive
             Random random = new Random();
             bool first = true;
 
+            Record("started: " + SettingsSummary(options));
+
             while (true)
             {
                 if (options.DurationSeconds.HasValue &&
@@ -1117,7 +1134,7 @@ namespace RdpKeepAlive
 
                 if (!options.Once && wait > 0)
                 {
-                    Console.Error.WriteLine(string.Format(
+                    Record(string.Format(
                         CultureInfo.InvariantCulture,
                         "waiting {0:0}s",
                         Math.Round(wait)));
@@ -1167,10 +1184,11 @@ namespace RdpKeepAlive
             WindowInfo window = PickWindow(options);
             if (window == null)
             {
-                // Silent skip in the service; the exit code only matters for
-                // one-shot runs.
+                // Silent skip in the service, but recorded so "no clicks" can be
+                // explained afterwards.
                 if (options.Once)
                     return NoSession(options);
+                Record("skipped: no connected session window");
                 return 0;
             }
 
@@ -1189,7 +1207,12 @@ namespace RdpKeepAlive
             // during the quiet wait.
             WindowInfo current = PickWindow(options);
             if (current == null)
-                return options.Once ? NoSession(options) : 0;
+            {
+                if (options.Once)
+                    return NoSession(options);
+                Record("skipped: the session window disappeared during the quiet wait");
+                return 0;
+            }
             if (current.Handle != window.Handle)
             {
                 // A different session became the top one; re-check its process.
@@ -1211,6 +1234,12 @@ namespace RdpKeepAlive
                     Console.Error.WriteLine("rdp-keepalive: target is covered by another window");
                     return 4;
                 }
+
+                Record(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "skipped: target {0},{1} is covered by another window",
+                    target.X,
+                    target.Y));
                 return 0;
             }
 
@@ -1219,10 +1248,16 @@ namespace RdpKeepAlive
                 // SendInput reports zero inserted events when the target runs at
                 // a higher integrity level; say so instead of silently doing
                 // nothing.
-                Console.Error.WriteLine("rdp-keepalive: input injection was blocked; no click was sent");
-                Console.Error.WriteLine("  start the client without elevation, or at the same integrity level");
+                Record("blocked: input injection was refused; no click was sent");
                 return 2;
             }
+
+            Record(string.Format(
+                CultureInfo.InvariantCulture,
+                "sent a click {0} at {1},{2}",
+                options.Mode == ActionMode.Pair ? "pair" : options.Mode.ToString().ToLowerInvariant(),
+                target.X,
+                target.Y));
 
             return 0;
         }
@@ -1233,6 +1268,7 @@ namespace RdpKeepAlive
                 return true;
 
             DateTime started = DateTime.UtcNow;
+            bool announced = false;
 
             while (true)
             {
@@ -1240,9 +1276,19 @@ namespace RdpKeepAlive
                 if (quiet >= options.IdleSeconds)
                     return true;
 
+                if (!announced)
+                {
+                    Record(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "deferring: waiting for {0:0}s of quiet (last input {1:0.0}s ago)",
+                        options.IdleSeconds,
+                        quiet));
+                    announced = true;
+                }
+
                 if ((DateTime.UtcNow - started).TotalSeconds >= options.IdleTimeout)
                 {
-                    Console.Error.WriteLine("rdp-keepalive: mouse still active, clicking anyway");
+                    Record("mouse still active, clicking anyway");
                     return true;
                 }
 
