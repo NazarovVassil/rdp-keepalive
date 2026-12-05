@@ -295,9 +295,11 @@ Exit codes: `0` ok · `2` no Accessibility permission · `3` no session window �
 - **Session detection is title-based.** A window counts as a session unless its
   title is one of the known connection-manager names. If your client changes
   that title, `--sessions` shows it and `--session-window` fixes it.
-- **Focus.** A click activates the client window, so it steals focus from
-  whatever you are doing. The 5-second mouse-quiet rule keeps it from firing
-  mid-interaction; `--mode move` generates pointer activity without clicking.
+- **Focus.** A click activates the client window, but the pointer returns to
+  where it was and the previously frontmost app gets focus back immediately
+  afterwards. `--no-restore-focus` (or `--restore no`) leaves the pointer and
+  focus where the click left them, matching the Windows build. `--mode move`
+  generates pointer activity without clicking.
 - **Sleep.** If the Mac sleeps the session still drops. Run
   `caffeinate -dism` alongside it, or add `caffeinate` to the agent.
 - **Rebuilding** replaces the binary. Without `./signing/setup.sh` the new

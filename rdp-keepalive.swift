@@ -110,8 +110,10 @@ ACTION
   --gap <seconds>        Delay between the two clicks. Default: 1.0
   --clicks <n>           Clicks per cycle for --mode pair. Default: 2
   --button <b>           left | right | middle. Default: left
-  --restore-focus        (default) give focus back after --mode key
-  --no-restore-focus     Leave the client focused after --mode key
+  --restore-focus        (default) put the pointer back and give focus back to
+                         the app that had it before the click or key press
+  --no-restore-focus     Leave the pointer and focus where the click left them
+  --restore <yes|no>     Same as the two options above, in one argument
   --key <code>           Virtual key code for --mode key. Default: 56 (Shift)
 
 TIMING
@@ -515,9 +517,11 @@ func movePointer(to point: CGPoint) {
     postMouse(.mouseMoved, at: point, button: .left)
 }
 
-/// Click, wait, click — opens and then closes the Start menu.
+/// Click, wait, click — opens and then closes the Start menu. The pointer and,
+/// when configured, the previously frontmost app are restored afterwards.
 func performClickSeries(_ cfg: Config, at point: CGPoint) {
     let saved = currentPointer()
+    let previousApp = NSWorkspace.shared.frontmostApplication
 
     movePointer(to: point)
     usleep(80_000)
@@ -537,7 +541,18 @@ func performClickSeries(_ cfg: Config, at point: CGPoint) {
     }
 
     usleep(80_000)
-    movePointer(to: saved)
+    if cfg.restoreFocus {
+        movePointer(to: saved)
+    }
+
+    // A click activates the client window. Give focus back to whatever had it,
+    // unless the click landed in the app that already had it.
+    if cfg.restoreFocus, let previousApp {
+        usleep(150_000)
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != previousApp.processIdentifier {
+            activate(previousApp)
+        }
+    }
 }
 
 func performJiggle(at point: CGPoint) {
@@ -805,7 +820,7 @@ func parseArguments(_ args: [String]) -> Config {
             print(helpText)
             exit(0)
         case "--version":
-            print("rdp-keepalive 1.6")
+            print("rdp-keepalive 1.8.0")
             exit(0)
         case "--interval":
             guard let value = parseSeconds(nextValue(arg)), value >= 1 else {
@@ -910,6 +925,12 @@ func parseArguments(_ args: [String]) -> Config {
         case "--force": cfg.force = true
         case "--restore-focus": cfg.restoreFocus = true
         case "--no-restore-focus": cfg.restoreFocus = false
+        case "--restore":
+            switch nextValue(arg).lowercased() {
+            case "1", "yes", "true", "on": cfg.restoreFocus = true
+            case "0", "no", "false", "off": cfg.restoreFocus = false
+            default: fail("--restore expects yes or no")
+            }
         default:
             fail("unknown option '\(arg)' — see --help")
         }
