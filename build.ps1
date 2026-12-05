@@ -26,4 +26,23 @@ if ($LASTEXITCODE -ne 0) {
     throw "build failed ($LASTEXITCODE)"
 }
 
-Write-Host "built $PSScriptRoot\bin\rdp-keepalive.exe"
+$exe = Join-Path $PSScriptRoot 'bin\rdp-keepalive.exe'
+
+# A folder that carries a Low mandatory label (a sandboxed workspace, for one)
+# stamps that label on everything built inside it, and Windows then starts the
+# binary at low integrity, where it may not move the pointer over a normal
+# client window. Clear it when this shell is allowed to.
+$previousPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& (Join-Path $env:WINDIR 'System32\icacls.exe') $exe /setintegritylevel Medium 2>&1 | Out-Null
+$labelExit = $LASTEXITCODE
+$ErrorActionPreference = $previousPreference
+
+if ($labelExit -ne 0) {
+    Write-Warning "the integrity label of $exe could not be raised from this shell."
+    Write-Warning "If --sessions reports 'this process is low', run install.ps1 from a normal"
+    Write-Warning "PowerShell window (it copies the binary out of the checkout), or run:"
+    Write-Warning "  icacls `"$exe`" /setintegritylevel Medium"
+}
+
+Write-Host "built $exe"

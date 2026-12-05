@@ -74,21 +74,29 @@ unusual scaling:
 
 ## Running as a logon task
 
-`install.ps1` registers a Scheduled Task named `rdp-keepalive`:
+`install.ps1` copies the binary to
+`%LOCALAPPDATA%\Programs\rdp-keepalive` and registers a Scheduled Task named
+`rdp-keepalive` that runs that copy:
 
 - it starts at logon, as you, in your interactive session (`RunLevel Limited`),
 - it is restarted by the Task Scheduler if the process ever exits,
-- it runs `bin\rdp-keepalive.exe --hide-console`, so no console window appears,
+- it runs `rdp-keepalive.exe --hide-console`, so no console window appears,
 - it keeps running until you run `uninstall.ps1`.
+
+The task deliberately points outside the checkout. A folder that carries a Low
+integrity label — a sandboxed workspace, for example — stamps that label on
+every file built inside it, and Windows then starts such a binary at low
+integrity, where it cannot move the pointer over a normal client window. See
+[Integrity of the binary](#integrity-of-the-binary).
 
 ```powershell
 $env:INTERVAL_MIN='4m'; $env:INTERVAL_MAX='9m'; powershell -ExecutionPolicy Bypass -File .\install.ps1
 Get-ScheduledTask rdp-keepalive | Format-List State
 ```
 
-Create the task from a **normal** PowerShell or Terminal window. A sandboxed or
-restricted shell (for example an agent sandbox running at low integrity) cannot
-talk to the Task Scheduler and reports `Access denied`.
+Create the task from a **normal** PowerShell or Terminal window. A restricted
+shell (for example an agent sandbox running at low integrity) cannot talk to the
+Task Scheduler and reports `Access denied`.
 
 ## Permissions: integrity levels, not Accessibility
 
@@ -97,11 +105,11 @@ compares **integrity levels** (User Interface Privilege Isolation). A
 medium-integrity process can click a medium-integrity window, but nothing
 normal can click a window that runs elevated.
 
-The tool checks this before the first click and reports it:
+The tool checks this before the first click and reports both sides by SID:
 
 ```powershell
 .\bin\rdp-keepalive.exe --sessions
-# permission     blocked (the client window runs at a higher integrity level)
+# permission     blocked (this process is low S-1-16-4096, the client is medium S-1-16-8192)
 ```
 
 Fix it by starting both programs at the same level — normally that means simply
@@ -109,9 +117,28 @@ running both without "Run as administrator". `--force` skips the check and
 attempts the click anyway (Windows will silently drop it if the levels really
 differ).
 
-This also explains the one odd result you may see from an agent sandbox: the
-sandbox runs at low integrity, so it can see the session window and measure it,
-but it cannot inject input into your normal-integrity client.
+### Integrity of the binary
+
+A process inherits the integrity label of the executable when that label is
+lower than the caller's. Building inside a folder labelled Low therefore makes
+every later run low, whatever shell started it, and the symptom is easy to
+misread: `SendInput` reports success, the pointer never moves and no click
+arrives.
+
+`build.ps1` clears the label when it can, and `install.ps1` copies the binary
+out of the checkout, which is enough in practice. To check or repair a binary by
+hand:
+
+```powershell
+icacls .\bin\rdp-keepalive.exe
+# ... Mandatory Label\Low Mandatory Level:(I)(NW)   <- wrong
+
+icacls .\bin\rdp-keepalive.exe /setintegritylevel Medium
+```
+
+An agent sandbox runs at low integrity, so it can see the session window and
+measure it, but it cannot inject input into your normal-integrity client, and a
+binary it builds starts low until the label is cleared from a normal shell.
 
 ## Detecting the session
 

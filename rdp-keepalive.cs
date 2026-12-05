@@ -251,6 +251,12 @@ namespace RdpKeepAlive
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
 
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool ConvertSidToStringSidW(IntPtr sid, out IntPtr stringSid);
+
+        [DllImport("kernel32.dll")]
+        public static extern IntPtr LocalFree(IntPtr hMem);
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
 
@@ -702,7 +708,9 @@ namespace RdpKeepAlive
             string permission;
             string reason;
             bool allowed = InputAllowed(all, options, false, out reason);
-            permission = allowed ? "allowed" : "blocked (" + reason + ")";
+            permission = allowed
+                ? "allowed (" + IntegrityText((uint)System.Diagnostics.Process.GetCurrentProcess().Id) + ")"
+                : "blocked (" + reason + ")";
 
             Console.WriteLine(string.Format("permission     {0}", permission));
             Console.WriteLine(string.Format("client         {0}", clientRunning ? "running" : "not running"));
@@ -1357,9 +1365,9 @@ namespace RdpKeepAlive
                 {
                     reason = string.Format(
                         CultureInfo.InvariantCulture,
-                        "the client runs at a higher integrity level (this process: {0}, client: {1})",
-                        IntegrityName(self),
-                        IntegrityName(target));
+                        "this process is {0}, the client is {1}",
+                        IntegrityText((uint)System.Diagnostics.Process.GetCurrentProcess().Id),
+                        IntegrityText(window.Pid));
                     return false;
                 }
             }
@@ -1393,36 +1401,92 @@ namespace RdpKeepAlive
 
         private static int IntegrityOf(uint pid)
         {
+            int level;
+            string sidText;
+            TryReadIntegrity(pid, out level, out sidText);
+            return level;
+        }
+
+        /// Reads the integrity level of a process and renders it as
+        /// "medium S-1-16-8192" so a wrong reading is visible rather than
+        /// merely suspected.
+        private static string IntegrityText(uint pid)
+        {
+            int level;
+            string sidText;
+            if (!TryReadIntegrity(pid, out level, out sidText))
+                return "unknown (" + sidText + ")";
+
+            return IntegrityName(level) + " " + sidText;
+        }
+
+        private static bool TryReadIntegrity(uint pid, out int level, out string sidText)
+        {
+            level = -1;
+            sidText = "unavailable";
+
             IntPtr process = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
             if (process == IntPtr.Zero)
-                return -1;
+            {
+                sidText = "process not opened";
+                return false;
+            }
 
             IntPtr token;
             if (!Native.OpenProcessToken(process, Native.TOKEN_QUERY, out token))
             {
                 Native.CloseHandle(process);
-                return -1;
+                sidText = "token not opened";
+                return false;
             }
 
-            int size = 0;
-            Native.GetTokenInformation(token, Native.TokenIntegrityLevel, IntPtr.Zero, 0, out size);
-            IntPtr buffer = Marshal.AllocHGlobal(size);
             try
             {
-                int written;
-                if (!Native.GetTokenInformation(token, Native.TokenIntegrityLevel, buffer, size, out written))
-                    return -1;
+                int size = 0;
+                Native.GetTokenInformation(token, Native.TokenIntegrityLevel, IntPtr.Zero, 0, out size);
+                if (size <= 0)
+                {
+                    sidText = "no integrity data";
+                    return false;
+                }
 
-                // TOKEN_MANDATORY_LABEL { SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes; } }
-                IntPtr sid = Marshal.ReadIntPtr(buffer);
-                byte subAuthorityCount = Marshal.ReadByte(sid, 1);
-                int lastOffset = 8 + (subAuthorityCount - 1) * 4;
-                uint rid = unchecked((uint)Marshal.ReadInt32(sid, lastOffset));
-                return (int)(rid >> 12);
+                IntPtr buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    int written;
+                    if (!Native.GetTokenInformation(token, Native.TokenIntegrityLevel, buffer, size, out written))
+                    {
+                        sidText = "integrity query failed";
+                        return false;
+                    }
+
+                    // TOKEN_MANDATORY_LABEL { SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes; } }
+                    IntPtr sid = Marshal.ReadIntPtr(buffer);
+                    byte subAuthorityCount = Marshal.ReadByte(sid, 1);
+                    int lastOffset = 8 + (subAuthorityCount - 1) * 4;
+                    uint rid = unchecked((uint)Marshal.ReadInt32(sid, lastOffset));
+                    level = (int)(rid >> 12);
+
+                    IntPtr text;
+                    if (Native.ConvertSidToStringSidW(sid, out text))
+                    {
+                        sidText = Marshal.PtrToStringUni(text);
+                        Native.LocalFree(text);
+                    }
+                    else
+                    {
+                        sidText = "S-1-16-" + rid.ToString(CultureInfo.InvariantCulture);
+                    }
+
+                    return true;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buffer);
+                }
             }
             finally
             {
-                Marshal.FreeHGlobal(buffer);
                 Native.CloseHandle(token);
                 Native.CloseHandle(process);
             }

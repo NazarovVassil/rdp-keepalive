@@ -1,7 +1,7 @@
 # Stop and remove the rdp-keepalive logon task.
 #
 #   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
-#   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -Purge   (also deletes bin\)
+#   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -Purge   (also deletes the installed copy)
 
 param(
     [switch]$Purge
@@ -9,6 +9,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $TaskName = 'rdp-keepalive'
+$InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\rdp-keepalive'
 
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -24,9 +25,8 @@ Get-Process -Name 'rdp-keepalive' -ErrorAction SilentlyContinue | Stop-Process -
 Write-Host 'stopped any running rdp-keepalive process'
 
 if ($Purge) {
-    $bin = Join-Path $PSScriptRoot 'bin'
-    if (Test-Path -LiteralPath $bin) {
-        Remove-Item -LiteralPath $bin -Recurse -Force
-        Write-Host "removed $bin"
+    if (Test-Path -LiteralPath $InstallDir) {
+        Remove-Item -LiteralPath $InstallDir -Recurse -Force
+        Write-Host "removed $InstallDir"
     }
 }
