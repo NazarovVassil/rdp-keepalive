@@ -26,7 +26,19 @@ if ($LASTEXITCODE -ne 0) {
     throw "build failed ($LASTEXITCODE)"
 }
 
+# A console program cannot avoid the console window Windows creates before its
+# own code runs, so the logon task starts this launcher instead: it is a GUI
+# program (no console of its own) that starts the real program with no window.
+& $csc /nologo /target:winexe /optimize+ /platform:anycpu `
+    /out:bin\rdp-keepalive-launcher.exe `
+    launcher.cs
+
+if ($LASTEXITCODE -ne 0) {
+    throw "build failed ($LASTEXITCODE)"
+}
+
 $exe = Join-Path $PSScriptRoot 'bin\rdp-keepalive.exe'
+$launcherExe = Join-Path $PSScriptRoot 'bin\rdp-keepalive-launcher.exe'
 
 # A folder that carries a Low mandatory label (a sandboxed workspace, for one)
 # stamps that label on everything built inside it, and Windows then starts the
@@ -36,6 +48,7 @@ $previousPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & (Join-Path $env:WINDIR 'System32\icacls.exe') $exe /setintegritylevel Medium 2>&1 | Out-Null
 $labelExit = $LASTEXITCODE
+& (Join-Path $env:WINDIR 'System32\icacls.exe') $launcherExe /setintegritylevel Medium 2>&1 | Out-Null
 $ErrorActionPreference = $previousPreference
 
 if ($labelExit -ne 0) {
@@ -46,3 +59,4 @@ if ($labelExit -ne 0) {
 }
 
 Write-Host "built $exe"
+Write-Host "built $launcherExe"

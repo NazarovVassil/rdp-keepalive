@@ -219,6 +219,9 @@ namespace RdpKeepAlive
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool AttachConsole(uint dwProcessId);
+
         [DllImport("kernel32.dll")]
         public static extern IntPtr GetConsoleWindow();
 
@@ -754,14 +757,32 @@ namespace RdpKeepAlive
             }
         }
 
-        // A scheduled task can start this program with no usable standard
-        // handles, where writing a status line throws instead of being ignored.
+        // A scheduled task can start this program with no console at all, where
+        // writing a status line would throw. Keep the console when there is one,
+        // borrow the parent's when started without, and otherwise write nothing.
         private static void ProtectConsole()
         {
+            const uint AttachParentProcess = 0xFFFFFFFF;
+
             try
             {
-                Console.Error.Write(string.Empty);
-                Console.Out.Write(string.Empty);
+                if (Native.GetConsoleWindow() == IntPtr.Zero)
+                {
+                    if (!Native.AttachConsole(AttachParentProcess))
+                    {
+                        Console.SetOut(TextWriter.Null);
+                        Console.SetError(TextWriter.Null);
+                        return;
+                    }
+
+                    StreamWriter output = new StreamWriter(Console.OpenStandardOutput());
+                    output.AutoFlush = true;
+                    Console.SetOut(output);
+
+                    StreamWriter error = new StreamWriter(Console.OpenStandardError());
+                    error.AutoFlush = true;
+                    Console.SetError(error);
+                }
             }
             catch (Exception)
             {

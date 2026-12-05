@@ -94,7 +94,8 @@ unusual scaling:
 
 - it starts at logon, as you, in your interactive session (`RunLevel Limited`),
 - it is restarted by the Task Scheduler if the process ever exits,
-- it runs `rdp-keepalive.exe --hide-console`, so no console window appears,
+- it starts `rdp-keepalive-launcher.exe`, which starts the program with no
+  console window, so nothing flashes at logon,
 - it keeps running until you run `uninstall.ps1`.
 
 The task deliberately points outside the checkout. A folder that carries a Low

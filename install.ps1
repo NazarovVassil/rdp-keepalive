@@ -34,8 +34,10 @@ $ErrorActionPreference = 'Stop'
 
 $TaskName = 'rdp-keepalive'
 $SourceExe = Join-Path $PSScriptRoot 'bin\rdp-keepalive.exe'
+$SourceLauncher = Join-Path $PSScriptRoot 'bin\rdp-keepalive-launcher.exe'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\rdp-keepalive'
 $Exe = Join-Path $InstallDir 'rdp-keepalive.exe'
+$LauncherExe = Join-Path $InstallDir 'rdp-keepalive-launcher.exe'
 
 if (-not (Test-Path -LiteralPath $SourceExe)) {
     Write-Host 'bin\rdp-keepalive.exe is missing; building it first.'
@@ -55,8 +57,15 @@ if (-not ($groups | Select-String -Quiet -SimpleMatch 'S-1-16-8192')) {
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Item -LiteralPath $SourceExe -Destination $Exe -Force
 
+if (Test-Path -LiteralPath $SourceLauncher) {
+    Copy-Item -LiteralPath $SourceLauncher -Destination $LauncherExe -Force
+}
+
 # Clear any Low label carried over from the build folder.
 & (Join-Path $env:WINDIR 'System32\icacls.exe') $Exe /setintegritylevel Medium 2>&1 | Out-Null
+if (Test-Path -LiteralPath $LauncherExe) {
+    & (Join-Path $env:WINDIR 'System32\icacls.exe') $LauncherExe /setintegritylevel Medium 2>&1 | Out-Null
+}
 
 # Measure the click point instead of trusting the defaults.
 if (-not $NoProbe) {
@@ -123,7 +132,19 @@ if ($IntervalMin) { $config += 'interval-min=' + $IntervalMin }
 if ($IntervalMax) { $config += 'interval-max=' + $IntervalMax }
 Set-Content -LiteralPath $configPath -Value $config -Encoding ASCII
 
-$action = New-ScheduledTaskAction -Execute $Exe -Argument $arguments -WorkingDirectory $InstallDir
+# Windows creates a console window for a console program before its own code
+# runs, so --hide-console can only hide it after the flash. The task therefore
+# starts the GUI-subsystem launcher, which starts the program with no window.
+$taskProgram = $LauncherExe
+$taskArguments = '"' + $Exe + '" ' + $arguments
+
+if (-not (Test-Path -LiteralPath $LauncherExe)) {
+    Write-Warning "the launcher was not built; the task will start the program directly and may flash a console window."
+    $taskProgram = $Exe
+    $taskArguments = $arguments
+}
+
+$action = New-ScheduledTaskAction -Execute $taskProgram -Argument $taskArguments -WorkingDirectory $InstallDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
@@ -160,20 +181,21 @@ if (-not $registered) {
 
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
-    $shortcut.TargetPath = $Exe
-    $shortcut.Arguments = $arguments
+    $shortcut.TargetPath = $taskProgram
+    $shortcut.Arguments = $taskArguments
     $shortcut.WorkingDirectory = $InstallDir
     $shortcut.WindowStyle = 7
     $shortcut.Description = 'Keeps the RDP session alive'
     $shortcut.Save()
 
-    Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory $InstallDir -WindowStyle Hidden
+    Start-Process -FilePath $taskProgram -ArgumentList $taskArguments -WorkingDirectory $InstallDir -WindowStyle Hidden
+
     Write-Host "installed Startup shortcut: $shortcutPath"
     Write-Host '  it starts at your next logon; the process was started now.'
 }
 
 Write-Host ''
-Write-Host "  program:  $Exe $arguments"
+Write-Host "  program:  $taskProgram $taskArguments"
 Write-Host "  settings: $configPath"
 Write-Host ''
 Write-Host 'Run it by hand now without repeating the settings, for example:'
