@@ -46,10 +46,22 @@ The **session area** is the exact area the remote desktop paints into:
   chrome.
 
 The **anchor** is the corner the offset is measured from. It defaults to
-`bottom-left`, because the taskbar lives at the bottom of the Windows desktop.
-Windows 11 centres its taskbar icons by default, though, so the Start button is
-*not* in the corner — measure it rather than trusting the defaults:
+`bottom-left`, because the taskbar usually lives at the bottom of the Windows
+desktop. Windows 11 centres its taskbar icons by default, though, so the Start
+button is *not* in the corner — measure it rather than trusting the defaults:
 `install.ps1` does this for you, and `--capture` prints the number by hand.
+
+A remote desktop whose taskbar runs along the **top** puts the Start button in
+the top-left corner instead. Pass the anchor to the installer and it measures
+and stores the offset from that corner:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Anchor top-left
+```
+
+With a top-left anchor the offset is the same whether the client is windowed or
+full screen, because the remote desktop starts at the session corner in both
+cases. That is also what the macOS defaults (`27,38`) assume.
 
 | Mode | Offset | Default |
 |---|---|---|
