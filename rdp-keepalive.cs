@@ -219,7 +219,7 @@ namespace RdpKeepAlive
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-        [DllImport("user32.dll")]
+        [DllImport("kernel32.dll")]
         public static extern IntPtr GetConsoleWindow();
 
         [DllImport("user32.dll")]
@@ -745,9 +745,16 @@ namespace RdpKeepAlive
 
             if (options.HideConsole)
             {
-                IntPtr console = Native.GetConsoleWindow();
-                if (console != IntPtr.Zero)
-                    Native.ShowWindow(console, Native.SW_HIDE);
+                // Cosmetic only: a failed hide must never take the service down.
+                try
+                {
+                    IntPtr console = Native.GetConsoleWindow();
+                    if (console != IntPtr.Zero)
+                        Native.ShowWindow(console, Native.SW_HIDE);
+                }
+                catch (Exception)
+                {
+                }
             }
 
             EnableDpiAwareness();
