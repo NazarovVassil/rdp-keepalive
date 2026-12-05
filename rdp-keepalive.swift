@@ -48,6 +48,7 @@ func pointText(_ p: CGPoint) -> String {
 struct Config {
     var intervalMin: Double = 300
     var intervalMax: Double = 600
+    var criticalMax: Double = 840      // hard ceiling for one cycle
     var gap: Double = 1.0
     var clicks: Int = 2
     var mode: String = "pair"
@@ -122,14 +123,17 @@ TIMING
                          A fresh random wait in this range is chosen for every
                          cycle. Times accept 45, 45s, 5m, 1h.
   --interval <t>         Fixed wait, overrides the range.
+  --critical-max <t>     Hard ceiling for one cycle: while you keep typing or
+                         moving, the click waits no longer than this, measured
+                         from the start of the cycle. Default: 14m
   --duration <t>         Stop after this long. Default: run until stopped
   --once                 Run a single cycle, then exit
   --service              Run until stopped; if Accessibility permission is not
                          granted yet, wait for it instead of exiting
-  --idle <t>             Wait until the mouse has been still this long before
-                         clicking. 0 disables the wait. Default: 5s
-  --idle-timeout <t>     Stop waiting for the mouse and click anyway after this
-                         long. Default: the interval maximum (10m)
+  --idle <t>             Wait until the mouse and keyboard have been still this
+                         long before clicking. 0 disables the wait. Default: 5s
+  --idle-timeout <t>     Lower the ceiling for a cycle: click anyway once this
+                         long has passed. Default: the ceiling itself
 
 DIAGNOSTICS
   --sessions             Show how the client's windows are classified
@@ -603,17 +607,15 @@ func inputIdleSeconds() -> Double {
 }
 
 /// Blocks until there has been no mouse or keyboard input for `required`
-/// seconds. Once `timeout` has passed the wait continues for up to `grace`
-/// seconds while input keeps arriving, because a click briefly takes focus; it
-/// gives up after that so the session cannot time out. Returns true if input
-/// went quiet, false if the grace period expired.
-func waitForInputIdle(required: Double, timeout: Double, grace: Double) -> Bool {
+/// seconds, or until `hardDeadline` passes. The deadline is what stops a long
+/// typing session from postponing the click indefinitely; it is measured from
+/// the start of the cycle, so a click cannot arrive later than `--critical-max`
+/// after the cycle began. Returns true if input went quiet.
+func waitForInputIdle(required: Double, hardDeadline: Date) -> Bool {
     guard required > 0 else { return true }
-    let deadline = Date().addingTimeInterval(max(0, timeout))
-    let graceDeadline = deadline.addingTimeInterval(max(0, grace))
     while !gStop {
         if inputIdleSeconds() >= required { return true }
-        if Date() >= graceDeadline { return false }
+        if Date() >= hardDeadline { return false }
         Thread.sleep(forTimeInterval: 0.05)
     }
     return false
@@ -747,16 +749,17 @@ func runProbe(_ cfg: Config) {
 
 // MARK: - One cycle
 
-func performOnce(_ cfg: Config) -> Int32 {
+func performOnce(_ cfg: Config, cycleStart: Date) -> Int32 {
     var scan = scanSessions(cfg)
     guard scan.sessions.first != nil else { return 3 }
 
     // Never yank the pointer out of someone's hand: click only once the mouse
-    // and keyboard have been still for a moment, but never postpone forever.
+    // and keyboard have been still for a moment. The cycle has a hard ceiling
+    // so a long typing session cannot postpone it forever.
     if cfg.idleWait > 0 {
+        let ceiling = min(cfg.criticalMax, cfg.idleTimeout ?? cfg.criticalMax)
         _ = waitForInputIdle(required: cfg.idleWait,
-                             timeout: cfg.idleTimeout ?? cfg.intervalMax,
-                             grace: cfg.intervalMax)
+                             hardDeadline: cycleStart.addingTimeInterval(ceiling))
     }
     if gStop { return 3 }
 
@@ -845,6 +848,11 @@ func parseArguments(_ args: [String]) -> Config {
                 fail("--interval-max must be a duration of at least 1 second (45, 5m, 1h)")
             }
             cfg.intervalMax = value
+        case "--critical-max":
+            guard let value = parseSeconds(nextValue(arg)), value >= 1 else {
+                fail("--critical-max must be a duration of at least 1 second (45, 5m, 1h)")
+            }
+            cfg.criticalMax = value
         case "--gap":
             guard let value = parseSeconds(nextValue(arg)), value >= 0 else {
                 fail("--gap must be a duration of at least 0 (1, 1.5, 2s)")
@@ -947,6 +955,10 @@ func parseArguments(_ args: [String]) -> Config {
     if cfg.intervalMax < cfg.intervalMin {
         fail("--interval-max must be greater than or equal to --interval-min")
     }
+    if cfg.criticalMax < cfg.intervalMax {
+        cfg.criticalMax = cfg.intervalMax
+        warn("--critical-max raised to --interval-max")
+    }
     return cfg
 }
 
@@ -1037,14 +1049,14 @@ func run() {
     }
 
     if cfg.once {
-        exit(performOnce(cfg))
+        exit(performOnce(cfg, cycleStart: Date()))
     }
 
     let deadline = cfg.duration > 0 ? Date().addingTimeInterval(cfg.duration) : nil
 
     // Check first: if a session is up, act now; if not, skip and wait.
     while !gStop {
-        _ = performOnce(cfg)
+        _ = performOnce(cfg, cycleStart: Date())
         if let deadline, Date() >= deadline { break }
 
         guard waitFor(nextInterval(cfg), deadline: deadline) else { break }

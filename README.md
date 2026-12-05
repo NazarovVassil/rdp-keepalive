@@ -227,17 +227,17 @@ refuses to do it while you are working. At click time it requires **5 seconds
 without mouse or keyboard input** (movement, buttons, scrolling, key presses,
 modifier changes). It polls every 50 ms until you stop, then clicks.
 
-The wait is capped: once `--idle-timeout` has passed (default: the maximum
-interval, 10 min), it normally clicks anyway so the session cannot time out
-because you happened to be busy. While you are still typing or moving, the click
-is deferred by at most one more interval (grace), and then it goes ahead. That
-grace exists so a click does not land mid-sentence; the cap exists so the
-session cannot time out.
+The wait has a hard ceiling. Once `--critical-max` has passed (14 min by
+default, measured from the start of the cycle) it clicks anyway, so the session
+cannot time out because you kept working. `--interval-max` does not stack on top
+of that: the ceiling is the only upper bound. `--idle-timeout` lowers the
+ceiling for a run when you would rather it clicked sooner.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--idle t` | `5s` | Required input quiet before clicking; `0` disables the wait |
-| `--idle-timeout t` | interval max | Stop waiting after this long, plus one interval of grace while input continues |
+| `--idle t` | `5s` | Required quiet without mouse or keyboard input; `0` disables the wait |
+| `--idle-timeout t` | ceiling | Lower the ceiling for this run |
+| `--critical-max t` | `14m` | Hard ceiling for a cycle while input continues |
 
 ## Verifying the coordinates
 

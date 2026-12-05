@@ -342,6 +342,7 @@ namespace RdpKeepAlive
         public int Clicks = 2;
         public double IntervalMinSeconds = 300;
         public double IntervalMaxSeconds = 600;
+        public double CriticalMaxSeconds = 840;
         public double? FixedIntervalSeconds;
         public double IdleSeconds = 5;
         public double? IdleTimeoutSeconds;
@@ -439,6 +440,14 @@ namespace RdpKeepAlive
                 throw new UsageException("--interval-max must not be smaller than --interval-min");
             if (o.GapSeconds < 0)
                 throw new UsageException("--gap must not be negative");
+
+            // The ceiling only has to be above the interval it bounds; a smaller
+            // value would make the interval itself impossible to honour.
+            if (o.CriticalMaxSeconds < o.IntervalMaxSeconds)
+            {
+                o.CriticalMaxSeconds = o.IntervalMaxSeconds;
+                Console.Error.WriteLine("note: --critical-max raised to --interval-max");
+            }
 
             return o;
         }
@@ -558,6 +567,9 @@ namespace RdpKeepAlive
                         break;
                     case "--interval-max":
                         o.IntervalMaxSeconds = ParseDuration(Value(), arg);
+                        break;
+                    case "--critical-max":
+                        o.CriticalMaxSeconds = ParseDuration(Value(), arg);
                         break;
                     case "--idle":
                         o.IdleSeconds = ParseDuration(Value(), arg);
@@ -1400,26 +1412,14 @@ namespace RdpKeepAlive
             if (options.IdleSeconds <= 0)
                 return true;
 
-            // The quiet wait shares the cycle budget with the interval wait: it
-            // may only use what is left of --interval-max, and an explicit
-            // --idle-timeout can shorten that but never extend past it.
-            double elapsed = (DateTime.UtcNow - cycleStart).TotalSeconds;
-            double remaining = Math.Max(0, options.IntervalMaxSeconds - elapsed);
-            double budget = Math.Min(options.IdleTimeout, remaining);
-
-            // Clicking steals focus for a moment, so a cycle that finds the user
-            // still typing or moving waits one more interval before giving up.
-            double grace = options.IntervalMaxSeconds;
-
-            if (budget <= 0)
-            {
-                Record("interval budget spent, clicking without the quiet wait");
-                return true;
-            }
-
-            DateTime started = DateTime.UtcNow;
+            // The click waits for quiet, but never past a hard ceiling measured
+            // from the start of the cycle: --critical-max by default, lowered by
+            // an explicit --idle-timeout for callers that want an earlier stop.
+            double ceiling = Math.Min(
+                options.CriticalMaxSeconds,
+                options.IdleTimeoutSeconds ?? options.CriticalMaxSeconds);
+            DateTime hardDeadline = cycleStart.AddSeconds(ceiling);
             bool announced = false;
-            bool graceAnnounced = false;
 
             while (true)
             {
@@ -1431,30 +1431,20 @@ namespace RdpKeepAlive
                 {
                     Record(string.Format(
                         CultureInfo.InvariantCulture,
-                        "deferring: waiting for {0:0}s without keyboard or mouse input (last input {1:0.0}s ago, {2:0}s of budget left)",
+                        "deferring: waiting for {0:0}s without keyboard or mouse input (last input {1:0.0}s ago, ceiling {2:0}s)",
                         options.IdleSeconds,
                         quiet,
-                        budget));
+                        ceiling));
                     announced = true;
                 }
 
-                double waited = (DateTime.UtcNow - started).TotalSeconds;
-                if (waited >= budget)
+                if (DateTime.UtcNow >= hardDeadline)
                 {
-                    if (waited >= budget + grace)
-                    {
-                        Record("still busy after the grace interval, clicking anyway");
-                        return true;
-                    }
-
-                    if (!graceAnnounced)
-                    {
-                        Record(string.Format(
-                            CultureInfo.InvariantCulture,
-                            "budget spent but input is still active, waiting up to {0:0}s more",
-                            grace));
-                        graceAnnounced = true;
-                    }
+                    Record(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "ceiling of {0:0}s reached, clicking anyway",
+                        ceiling));
+                    return true;
                 }
 
                 Thread.Sleep(50);
@@ -2185,9 +2175,10 @@ namespace RdpKeepAlive
             writer.WriteLine("  --clicks n             clicks per cycle in click mode (default 2)");
             writer.WriteLine("  --interval-min t       shortest random wait (default 5m)");
             writer.WriteLine("  --interval-max t       longest random wait (default 10m)");
+            writer.WriteLine("  --critical-max t       hard ceiling for a cycle while input continues (default 14m)");
             writer.WriteLine("  --interval t           fixed wait, overrides the range");
             writer.WriteLine("  --idle t               required quiet without keyboard or mouse input (default 5s)");
-            writer.WriteLine("  --idle-timeout t       click anyway after this long (default interval max)");
+            writer.WriteLine("  --idle-timeout t       lower the ceiling for one cycle (default: the ceiling)");
             writer.WriteLine("  --mode m               pair, click, move or key (default pair)");
             writer.WriteLine("  --button b             left, right or middle (default left)");
             writer.WriteLine("  --key k                key for key mode (default shift)");

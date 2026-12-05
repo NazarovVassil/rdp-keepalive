@@ -285,18 +285,16 @@ Before clicking the tool requires **5 seconds without input**, measured through
 deliberate difference from macOS (mouse only): if you are typing, the click
 waits.
 
-The quiet wait is not extra time on top of the interval. One cycle owns a budget
-of `--interval-max`, and the quiet wait may only spend what the interval wait
-left of it: with the defaults, a cycle that waited 9 minutes for the interval
-has 1 minute left to wait for quiet. `--idle-timeout` can shorten that window
-but never extend it past `--interval-max`.
+The quiet wait has a hard ceiling. A click takes focus for a moment, so while
+you keep typing or moving the tool waits instead of interrupting — but never
+past `--critical-max` (14 minutes by default), measured from the start of the
+cycle. At that point it clicks regardless, so a long working session cannot let
+the session time out. `--interval-max` no longer stacks with the wait: the
+ceiling is the only upper bound.
 
-A click takes focus for a moment, so the tool will not interrupt typing: if the
-budget runs out while keyboard or mouse input is still arriving, it waits up to
-one more interval (the grace) and only then clicks regardless. That bounds the
-delay at twice `--interval-max` while keeping the session from timing out. The
-record says which rule fired — `interval budget spent` or `still busy after the
-grace interval`.
+Passing `--idle-timeout` lowers the ceiling for that run, which is the option to
+reach for when you would rather it clicked sooner than wait for a pause. The
+record names which branch fired — `ceiling of Ns reached, clicking anyway`.
 
 `--once` performs one cycle immediately, without the initial interval wait,
 under the same budget rule.
@@ -333,10 +331,11 @@ list.
 | `--gap sec` | `1` | Delay between the opening and closing click |
 | `--clicks n` | `2` | Clicks per cycle in `--mode click` |
 | `--interval-min t` | `5m` | Shortest random wait between cycles |
-| `--interval-max t` | `10m` | Longest random wait between cycles, and the cap on one cycle |
+| `--interval-max t` | `10m` | Longest random wait between cycles |
+| `--critical-max t` | `14m` | Hard ceiling for a cycle while input continues, from the cycle's start |
 | `--interval t` | — | Fixed wait, overrides the range |
-| `--idle t` | `5s` | Required input quiet before clicking; `0` disables the wait |
-| `--idle-timeout t` | interval max | Shorten the quiet window; it can never extend a cycle past `--interval-max` |
+| `--idle t` | `5s` | Required quiet without keyboard or mouse input; `0` disables the wait |
+| `--idle-timeout t` | ceiling | Lower the ceiling for one run |
 | `--mode pair\|click\|move\|key` | `pair` | Action per cycle |
 | `--button left\|right\|middle` | `left` | Mouse button |
 | `--key k` | `shift` | Key used by `--mode key` |
