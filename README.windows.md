@@ -288,10 +288,15 @@ waits.
 The quiet wait is not extra time on top of the interval. One cycle owns a budget
 of `--interval-max`, and the quiet wait may only spend what the interval wait
 left of it: with the defaults, a cycle that waited 9 minutes for the interval
-has 1 minute left to wait for quiet, then clicks regardless. `--idle-timeout`
-can shorten that window but never extend it past `--interval-max`, so no cycle
-can run longer than the maximum interval. An interactive run says which rule
-fired — `interval budget spent` or `quiet wait budget spent`.
+has 1 minute left to wait for quiet. `--idle-timeout` can shorten that window
+but never extend it past `--interval-max`.
+
+A click takes focus for a moment, so the tool will not interrupt typing: if the
+budget runs out while keyboard or mouse input is still arriving, it waits up to
+one more interval (the grace) and only then clicks regardless. That bounds the
+delay at twice `--interval-max` while keeping the session from timing out. The
+record says which rule fired — `interval budget spent` or `still busy after the
+grace interval`.
 
 `--once` performs one cycle immediately, without the initial interval wait,
 under the same budget rule.

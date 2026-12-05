@@ -589,25 +589,31 @@ func performKey(pid: pid_t, code: CGKeyCode, restoreFocus: Bool) {
     }
 }
 
-/// Seconds since the most recent mouse event of any kind, in this session.
-func mouseIdleSeconds() -> Double {
+/// Seconds since the most recent mouse *or keyboard* event, in this session.
+/// Keys count so a click never lands in the middle of typing.
+func inputIdleSeconds() -> Double {
     let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .leftMouseUp,
                                 .rightMouseDown, .rightMouseUp,
                                 .otherMouseDown, .otherMouseUp,
-                                .scrollWheel]
+                                .scrollWheel,
+                                .keyDown, .keyUp, .flagsChanged]
     return types
         .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
         .min() ?? 0
 }
 
-/// Blocks until the mouse has been quiet for `required` seconds, or until
-/// `timeout` elapses. Returns true if it went quiet, false if it timed out.
-func waitForMouseIdle(required: Double, timeout: Double) -> Bool {
+/// Blocks until there has been no mouse or keyboard input for `required`
+/// seconds. Once `timeout` has passed the wait continues for up to `grace`
+/// seconds while input keeps arriving, because a click briefly takes focus; it
+/// gives up after that so the session cannot time out. Returns true if input
+/// went quiet, false if the grace period expired.
+func waitForInputIdle(required: Double, timeout: Double, grace: Double) -> Bool {
     guard required > 0 else { return true }
     let deadline = Date().addingTimeInterval(max(0, timeout))
+    let graceDeadline = deadline.addingTimeInterval(max(0, grace))
     while !gStop {
-        if mouseIdleSeconds() >= required { return true }
-        if Date() >= deadline { return false }
+        if inputIdleSeconds() >= required { return true }
+        if Date() >= graceDeadline { return false }
         Thread.sleep(forTimeInterval: 0.05)
     }
     return false
@@ -746,10 +752,11 @@ func performOnce(_ cfg: Config) -> Int32 {
     guard scan.sessions.first != nil else { return 3 }
 
     // Never yank the pointer out of someone's hand: click only once the mouse
-    // has been still for a moment, but do not postpone past the cap.
+    // and keyboard have been still for a moment, but never postpone forever.
     if cfg.idleWait > 0 {
-        _ = waitForMouseIdle(required: cfg.idleWait,
-                             timeout: cfg.idleTimeout ?? cfg.intervalMax)
+        _ = waitForInputIdle(required: cfg.idleWait,
+                             timeout: cfg.idleTimeout ?? cfg.intervalMax,
+                             grace: cfg.intervalMax)
     }
     if gStop { return 3 }
 

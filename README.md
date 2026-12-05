@@ -222,19 +222,22 @@ Use `--interval 90s` for a fixed wait instead of a range.
 
 ## Mouse-aware clicking
 
-A synthetic click moves the pointer, so the tool refuses to do it while the
-mouse is in use. At click time it requires **5 seconds of mouse quiet**
-(movement, buttons, scrolling). If you are moving the mouse, it polls every
-50 ms until you stop, then clicks.
+A synthetic click moves the pointer and takes focus for a moment, so the tool
+refuses to do it while you are working. At click time it requires **5 seconds
+without mouse or keyboard input** (movement, buttons, scrolling, key presses,
+modifier changes). It polls every 50 ms until you stop, then clicks.
 
-The wait is capped: if it has been waiting longer than the maximum interval
-(`--interval-max`, 10 min by default), it clicks anyway so the session cannot
-time out because you happened to be busy.
+The wait is capped: once `--idle-timeout` has passed (default: the maximum
+interval, 10 min), it normally clicks anyway so the session cannot time out
+because you happened to be busy. While you are still typing or moving, the click
+is deferred by at most one more interval (grace), and then it goes ahead. That
+grace exists so a click does not land mid-sentence; the cap exists so the
+session cannot time out.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--idle t` | `5s` | Required mouse quiet before clicking; `0` disables the wait |
-| `--idle-timeout t` | interval max | Click anyway after waiting this long |
+| `--idle t` | `5s` | Required input quiet before clicking; `0` disables the wait |
+| `--idle-timeout t` | interval max | Stop waiting after this long, plus one interval of grace while input continues |
 
 ## Verifying the coordinates
 

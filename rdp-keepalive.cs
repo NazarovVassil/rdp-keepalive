@@ -1407,6 +1407,10 @@ namespace RdpKeepAlive
             double remaining = Math.Max(0, options.IntervalMaxSeconds - elapsed);
             double budget = Math.Min(options.IdleTimeout, remaining);
 
+            // Clicking steals focus for a moment, so a cycle that finds the user
+            // still typing or moving waits one more interval before giving up.
+            double grace = options.IntervalMaxSeconds;
+
             if (budget <= 0)
             {
                 Record("interval budget spent, clicking without the quiet wait");
@@ -1415,6 +1419,7 @@ namespace RdpKeepAlive
 
             DateTime started = DateTime.UtcNow;
             bool announced = false;
+            bool graceAnnounced = false;
 
             while (true)
             {
@@ -1426,17 +1431,30 @@ namespace RdpKeepAlive
                 {
                     Record(string.Format(
                         CultureInfo.InvariantCulture,
-                        "deferring: waiting for {0:0}s of quiet (last input {1:0.0}s ago, {2:0}s of budget left)",
+                        "deferring: waiting for {0:0}s without keyboard or mouse input (last input {1:0.0}s ago, {2:0}s of budget left)",
                         options.IdleSeconds,
                         quiet,
                         budget));
                     announced = true;
                 }
 
-                if ((DateTime.UtcNow - started).TotalSeconds >= budget)
+                double waited = (DateTime.UtcNow - started).TotalSeconds;
+                if (waited >= budget)
                 {
-                    Record("quiet wait budget spent, clicking anyway");
-                    return true;
+                    if (waited >= budget + grace)
+                    {
+                        Record("still busy after the grace interval, clicking anyway");
+                        return true;
+                    }
+
+                    if (!graceAnnounced)
+                    {
+                        Record(string.Format(
+                            CultureInfo.InvariantCulture,
+                            "budget spent but input is still active, waiting up to {0:0}s more",
+                            grace));
+                        graceAnnounced = true;
+                    }
                 }
 
                 Thread.Sleep(50);
@@ -2168,7 +2186,7 @@ namespace RdpKeepAlive
             writer.WriteLine("  --interval-min t       shortest random wait (default 5m)");
             writer.WriteLine("  --interval-max t       longest random wait (default 10m)");
             writer.WriteLine("  --interval t           fixed wait, overrides the range");
-            writer.WriteLine("  --idle t               required mouse quiet before clicking (default 5s)");
+            writer.WriteLine("  --idle t               required quiet without keyboard or mouse input (default 5s)");
             writer.WriteLine("  --idle-timeout t       click anyway after this long (default interval max)");
             writer.WriteLine("  --mode m               pair, click, move or key (default pair)");
             writer.WriteLine("  --button b             left, right or middle (default left)");
