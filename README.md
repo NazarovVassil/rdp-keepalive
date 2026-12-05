@@ -1,8 +1,9 @@
 # rdp-keepalive
 
-This is a macOS service that keeps a Microsoft Windows App (formerly Remote
-Desktop) session from timing out by clicking the Windows Start button: a left
-click opens the Start menu, a left click one second later closes it again.
+This is a background service for macOS and Windows 11 that keeps a Microsoft
+Windows App (formerly Remote Desktop) session from timing out by clicking the
+Windows Start button: a left click opens the Start menu, a left click one
+second later closes it again.
 
 It runs as a background service until you stop it, and waits a **random 5 to
 10 minutes** between click pairs. Before every cycle it checks that a session
@@ -12,6 +13,20 @@ check. It also keeps its hands off the pointer while you are using it.
 The click point is given relative to the **session's top-left corner**, so it
 lands on the same spot regardless of where the client window sits on screen.
 The window is rediscovered on every cycle, so moving or resizing it is fine.
+
+## Platforms
+
+| Platform | Source | Build | Service | Guide |
+|---|---|---|---|---|
+| macOS 13+ | `rdp-keepalive.swift` | `./build.sh` | `./install.sh` (launchd agent) | this file |
+| Windows 11 | `rdp-keepalive.cs` | `build.ps1` | `install.ps1` (logon task) | [README.windows.md](README.windows.md) |
+
+The Windows build needs nothing installed beyond Windows itself: it compiles
+with the C# compiler that ships in `%WINDIR%\Microsoft.NET\Framework64` and
+targets the .NET Framework 4.8 runtime Windows 11 already has. It clicks the
+same Start button, but measures the offset from the bottom-left corner of the
+session while the Windows 11 taskbar centres its icons, so the installer
+measures the button instead of assuming a position.
 
 ## Quick start
 
