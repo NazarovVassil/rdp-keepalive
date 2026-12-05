@@ -1115,7 +1115,7 @@ namespace RdpKeepAlive
             Random random = new Random();
             bool first = true;
 
-            Record("started: " + SettingsSummary(options));
+            Record("started: " + (options.Once ? "once" : "service") + ", " + SettingsSummary(options));
 
             while (true)
             {
