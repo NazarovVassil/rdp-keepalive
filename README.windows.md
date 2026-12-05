@@ -296,6 +296,23 @@ fired — `interval budget spent` or `quiet wait budget spent`.
 `--once` performs one cycle immediately, without the initial interval wait,
 under the same budget rule.
 
+## Restoring the desktop
+
+A click activates the client window, so by default the tool puts things back
+afterwards: the pointer returns to where it was and focus returns to the window
+that had it before the click. Windows only lets the foreground thread change the
+foreground window, so the tool briefly joins that input queue with
+`AttachThreadInput` when the plain call is refused.
+
+```ini
+# keep the pointer and focus where the click left them
+restore=no
+```
+
+Focus is not restored when the previous window has closed, when it belongs to a
+process at a higher integrity level, or in `--mode move`, which exists to move
+the pointer. `--restore no` disables the whole behaviour.
+
 ## Options
 
 Same names and defaults as the macOS build unless noted; `--help` prints this
@@ -330,6 +347,7 @@ list.
 | `--config path` | `%LOCALAPPDATA%\rdp-keepalive\config` | Settings file |
 | `--duration t` | — | Stop after this long |
 | `--force` | — | Skip the integrity-level check |
+| `--restore yes\|no` | `yes` | Put the pointer and focus back after clicking |
 | `--hide-console` | — | Hide this console window at startup |
 | `--help` | — | Show the option list |
 

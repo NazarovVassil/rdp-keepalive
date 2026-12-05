@@ -187,6 +187,12 @@ namespace RdpKeepAlive
         public static extern int GetClassNameW(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [DllImport("user32.dll")]
@@ -353,6 +359,7 @@ namespace RdpKeepAlive
         public bool Capture;
         public bool AtOnly;
         public bool Force;
+        public bool Restore = true;
         public bool HideConsole;
         public bool Help;
         public double? DurationSeconds;
@@ -608,6 +615,9 @@ namespace RdpKeepAlive
                     case "--force":
                         o.Force = true;
                         break;
+                    case "--restore":
+                        o.Restore = ParseBool(Value(), arg);
+                        break;
                     case "--no-probe":
                         o.NoProbe = true;
                         break;
@@ -694,6 +704,25 @@ namespace RdpKeepAlive
         {
             Options.PointOffset offset = ParseOffset(value, flag);
             return new Native.POINT(offset.X, offset.Y);
+        }
+
+        private static bool ParseBool(string value, string flag)
+        {
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "1":
+                case "yes":
+                case "true":
+                case "on":
+                    return true;
+                case "0":
+                case "no":
+                case "false":
+                case "off":
+                    return false;
+                default:
+                    throw new UsageException(flag + " expects yes or no");
+            }
         }
 
         private static double ParseNumber(string value, string flag)
@@ -1288,6 +1317,12 @@ namespace RdpKeepAlive
                 return 0;
             }
 
+            // The click activates the client, so remember what had focus and
+            // where the pointer was before taking both.
+            IntPtr previousForeground = Native.GetForegroundWindow();
+            Native.POINT previousCursor;
+            Native.GetCursorPos(out previousCursor);
+
             if (!PerformAction(options, current, target))
             {
                 // SendInput reports zero inserted events when the target runs at
@@ -1304,7 +1339,60 @@ namespace RdpKeepAlive
                 target.X,
                 target.Y));
 
+            // Move mode exists to move the pointer, so it is left where it went.
+            if (options.Restore && options.Mode != ActionMode.Move)
+            {
+                Thread.Sleep(150);
+                RestoreDesktop(previousForeground, previousCursor);
+            }
+
             return 0;
+        }
+
+        /// Puts the pointer back and hands focus back to the window that had it.
+        private static void RestoreDesktop(IntPtr window, Native.POINT cursor)
+        {
+            try
+            {
+                Native.SetCursorPos(cursor.X, cursor.Y);
+            }
+            catch (Exception)
+            {
+            }
+
+            if (window == IntPtr.Zero || !Native.IsWindow(window))
+                return;
+
+            if (Native.GetForegroundWindow() == window)
+                return;
+
+            if (Native.SetForegroundWindow(window))
+                return;
+
+            // Windows only lets the foreground thread change the foreground
+            // window, so join that input queue for the call.
+            uint ignored;
+            uint targetThread = Native.GetWindowThreadProcessId(window, out ignored);
+            uint foregroundThread = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out ignored);
+
+            if (targetThread == 0 || foregroundThread == 0 || targetThread == foregroundThread)
+                return;
+
+            if (!Native.AttachThreadInput(foregroundThread, targetThread, true))
+            {
+                Record("could not restore focus to the previous window");
+                return;
+            }
+
+            try
+            {
+                if (!Native.SetForegroundWindow(window))
+                    Record("could not restore focus to the previous window");
+            }
+            finally
+            {
+                Native.AttachThreadInput(foregroundThread, targetThread, false);
+            }
         }
 
         private static bool WaitForMouseQuiet(Options options, DateTime cycleStart)
@@ -2098,6 +2186,7 @@ namespace RdpKeepAlive
             writer.WriteLine("  --config path          settings file (default %LOCALAPPDATA%\\rdp-keepalive\\config)");
             writer.WriteLine("  --duration t           stop after this long");
             writer.WriteLine("  --force                skip the integrity-level check");
+            writer.WriteLine("  --restore yes|no       put the pointer and focus back after clicking (default yes)");
             writer.WriteLine("  --no-probe             skip the diagnostic hint");
             writer.WriteLine("  --hide-console         hide the console window at startup");
             writer.WriteLine("  --help                 show this help");
