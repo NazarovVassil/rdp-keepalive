@@ -224,7 +224,7 @@ namespace RdpKeepAlive
         [DllImport("user32.dll")]
         public static extern bool GetCursorPos(out POINT lpPoint);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SetCursorPos(int x, int y);
 
         [DllImport("user32.dll")]
@@ -233,7 +233,7 @@ namespace RdpKeepAlive
         [DllImport("user32.dll")]
         public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
         [DllImport("user32.dll")]
@@ -821,21 +821,58 @@ namespace RdpKeepAlive
                 target.X,
                 target.Y));
 
-            Native.SetCursorPos(target.X, target.Y);
-
-            Native.POINT actual;
-            Native.GetCursorPos(out actual);
-            if (Math.Abs(actual.X - target.X) > 1 || Math.Abs(actual.Y - target.Y) > 1)
+            string detail;
+            if (!MovePointer(target, out detail))
             {
-                Console.Error.WriteLine(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "rdp-keepalive: the pointer did not move (now {0},{1}); input is blocked at this integrity level",
-                    actual.X,
-                    actual.Y));
+                Console.Error.WriteLine("rdp-keepalive: the pointer did not move; input is blocked");
+                Console.Error.WriteLine("  " + detail);
                 return 2;
             }
 
             return 0;
+        }
+
+        // Move the pointer the same way the click path does, then verify. Some
+        // configurations refuse SetCursorPos while leaving injected input
+        // alone, so the injected move is tried first and both are reported.
+        private static bool MovePointer(Native.POINT target, out string detail)
+        {
+            bool injected = MoveAbsolute(target);
+            int injectedError = Marshal.GetLastWin32Error();
+
+            Native.POINT actual;
+            Native.GetCursorPos(out actual);
+            if (Reached(actual, target))
+            {
+                detail = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "moved by SendInput to {0},{1}",
+                    actual.X,
+                    actual.Y);
+                return true;
+            }
+
+            bool placed = Native.SetCursorPos(target.X, target.Y);
+            int placedError = Marshal.GetLastWin32Error();
+            Thread.Sleep(30);
+            Native.GetCursorPos(out actual);
+
+            detail = string.Format(
+                CultureInfo.InvariantCulture,
+                "SendInput={0} (error {1}), SetCursorPos={2} (error {3}), cursor at {4},{5}",
+                injected,
+                injectedError,
+                placed,
+                placedError,
+                actual.X,
+                actual.Y);
+
+            return Reached(actual, target);
+        }
+
+        private static bool Reached(Native.POINT actual, Native.POINT target)
+        {
+            return Math.Abs(actual.X - target.X) <= 1 && Math.Abs(actual.Y - target.Y) <= 1;
         }
 
         // main loop --------------------------------------------------------
@@ -1318,7 +1355,11 @@ namespace RdpKeepAlive
                 int target = IntegrityOf(window.Pid);
                 if (target > self)
                 {
-                    reason = "the client window runs at a higher integrity level";
+                    reason = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "the client runs at a higher integrity level (this process: {0}, client: {1})",
+                        IntegrityName(self),
+                        IntegrityName(target));
                     return false;
                 }
             }
@@ -1329,6 +1370,25 @@ namespace RdpKeepAlive
         private static int CurrentIntegrity()
         {
             return IntegrityOf((uint)System.Diagnostics.Process.GetCurrentProcess().Id);
+        }
+
+        private static string IntegrityName(int level)
+        {
+            switch (level)
+            {
+                case 0:
+                    return "untrusted";
+                case 1:
+                    return "low";
+                case 2:
+                    return "medium";
+                case 3:
+                    return "high";
+                case 4:
+                    return "system";
+                default:
+                    return "unknown";
+            }
         }
 
         private static int IntegrityOf(uint pid)
