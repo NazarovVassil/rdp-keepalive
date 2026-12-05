@@ -138,8 +138,8 @@ Startup-folder shortcut on its own; `uninstall.ps1 -Purge` removes the task or
 shortcut, the installed binaries and the settings file.
 
 Re-running `install.ps1` stops the running service before replacing the
-binaries, then re-registers the task — which is why the log starts with a fresh
-`started` line afterwards.
+binaries, then re-registers the task, so a reinstall interrupts clicking for a
+moment.
 
 ## Remembered settings
 
@@ -175,24 +175,26 @@ settings       anchor top-left, at 61,83, at-windowed 61,83 (from C:\Users\…\r
 
 ## What it records
 
-Service mode has no console, so every decision is appended to
+The service writes **no progress log**. A cycle that works produces nothing on
+disk: the routine lines (`started: service …`, `waiting 412s`, `sent a click
+pair at …`, `skipped: …`) go to stderr, which only an interactive run can see.
+
+Only failures reach a file, appended to
 `%LOCALAPPDATA%\Programs\rdp-keepalive\rdp-keepalive.log` (next to the program;
-`%TEMP%` if that is not writable). One line per event, rotated past 1 MB:
+`%TEMP%` if that is not writable), rotated past 1 MB:
 
-| Line | Meaning |
+| Entry | Meaning |
 |---|---|
-| `started: once\|service, anchor …, at …` | process start, mode and effective settings |
-| `waiting 412s` | the random interval for this cycle |
-| `deferring: waiting for 5s of quiet (…, 30s of budget left)` | input is active |
-| `interval budget spent, clicking without the quiet wait` | the cycle ran out of interval |
-| `quiet wait budget spent, clicking anyway` | the quiet wait ran out of budget |
-| `sent a click pair at 197,155` | input was injected at that point |
-| `skipped: target … is covered by another window` | something sits over the click point |
-| `skipped: no connected session window` | no session to keep alive |
-| `blocked: input injection was refused` | integrity level mismatch |
+| `blocked: cannot inject input: …` | integrity levels differ, so no click was sent |
+| `blocked: input injection was refused` | `SendInput` inserted nothing |
+| `System.…Exception: …` with a stack | an unhandled exception |
 
-An unhandled exception is written to the same file with its stack, which
-survives a console window that closes.
+The file is absent until something fails, so its existence is itself the signal
+that something went wrong. Delete it freely; the next failure recreates it.
+
+For diagnosis without a log, ask the program directly: `--sessions` reports the
+session, the integrity levels and the effective settings, and `--once` prints
+what it did and returns an exit code.
 
 ## Permissions: integrity levels, not Accessibility
 
@@ -274,8 +276,8 @@ clicked: restoring it would steal focus, so the tool skips the cycle instead.
 ## Timing and mouse-awareness
 
 Each cycle picks a fresh uniform random wait between `--interval-min` and
-`--interval-max` (defaults `5m` and `10m`), records the chosen wait, then
-performs the click pair. Durations accept plain seconds or an `s`/`m`/`h`
+`--interval-max` (defaults `5m` and `10m`), writes the chosen wait to stderr,
+then performs the click pair. Durations accept plain seconds or an `s`/`m`/`h`
 suffix.
 
 Before clicking the tool requires **5 seconds without input**, measured through
@@ -288,8 +290,8 @@ of `--interval-max`, and the quiet wait may only spend what the interval wait
 left of it: with the defaults, a cycle that waited 9 minutes for the interval
 has 1 minute left to wait for quiet, then clicks regardless. `--idle-timeout`
 can shorten that window but never extend it past `--interval-max`, so no cycle
-can run longer than the maximum interval. The record says which rule fired —
-`interval budget spent` or `quiet wait budget spent`.
+can run longer than the maximum interval. An interactive run says which rule
+fired — `interval budget spent` or `quiet wait budget spent`.
 
 `--once` performs one cycle immediately, without the initial interval wait,
 under the same budget rule.

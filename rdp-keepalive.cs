@@ -816,12 +816,24 @@ namespace RdpKeepAlive
 
         private static void LogCrash(object error)
         {
-            Record(error.ToString());
+            RecordError(error.ToString());
         }
 
-        // One auditable line per event: stderr when it exists, and the log file
-        // always, so a service that never clicks can say why.
+        // Routine progress goes to the console only, and only when there is one.
         private static void Record(string message)
+        {
+            try
+            {
+                Console.Error.WriteLine(message);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        // Failures are the only thing written to disk: a service has no console
+        // to read, and nothing else is worth keeping.
+        private static void RecordError(string message)
         {
             try
             {
@@ -1228,8 +1240,8 @@ namespace RdpKeepAlive
             string reason;
             if (!options.Force && !InputAllowed(new List<WindowInfo> { window }, options, false, out reason))
             {
-                Console.Error.WriteLine("rdp-keepalive: cannot inject input: " + reason);
-                Console.Error.WriteLine("  start the client at the same integrity level, or pass --force");
+                RecordError("blocked: cannot inject input: " + reason);
+                Record("  start the client at the same integrity level, or pass --force");
                 return 2;
             }
 
@@ -1251,7 +1263,7 @@ namespace RdpKeepAlive
                 // A different session became the top one; re-check its process.
                 if (!options.Force && !InputAllowed(new List<WindowInfo> { current }, options, false, out reason))
                 {
-                    Console.Error.WriteLine("rdp-keepalive: cannot inject input: " + reason);
+                    RecordError("blocked: cannot inject input: " + reason);
                     return 2;
                 }
             }
@@ -1281,7 +1293,7 @@ namespace RdpKeepAlive
                 // SendInput reports zero inserted events when the target runs at
                 // a higher integrity level; say so instead of silently doing
                 // nothing.
-                Record("blocked: input injection was refused; no click was sent");
+                RecordError("blocked: input injection was refused; no click was sent");
                 return 2;
             }
 
