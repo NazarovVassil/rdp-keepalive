@@ -25,6 +25,7 @@ param(
     [string]$Anchor = 'bottom-left',
     [string]$IntervalMin = $env:INTERVAL_MIN,
     [string]$IntervalMax = $env:INTERVAL_MAX,
+    [string]$CriticalMax = $env:CRITICAL_MAX,
     [switch]$NoProbe,
     [switch]$Force,
     [switch]$Startup
@@ -140,6 +141,7 @@ if ($At) { $arguments += " --at $At" }
 if ($AtWindowed) { $arguments += " --at-windowed $AtWindowed" }
 if ($IntervalMin) { $arguments += " --interval-min $IntervalMin" }
 if ($IntervalMax) { $arguments += " --interval-max $IntervalMax" }
+if ($CriticalMax) { $arguments += " --critical-max $CriticalMax" }
 if ($Force) { $arguments += ' --force' }
 
 # The same settings, written where the program reads them by default, so
@@ -154,6 +156,7 @@ if ($At) { $config += 'at=' + $At }
 if ($AtWindowed) { $config += 'at-windowed=' + $AtWindowed }
 if ($IntervalMin) { $config += 'interval-min=' + $IntervalMin }
 if ($IntervalMax) { $config += 'interval-max=' + $IntervalMax }
+if ($CriticalMax) { $config += 'critical-max=' + $CriticalMax }
 Set-Content -LiteralPath $configPath -Value $config -Encoding ASCII
 
 # Windows creates a console window for a console program before its own code

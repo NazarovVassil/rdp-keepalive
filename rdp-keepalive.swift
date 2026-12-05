@@ -830,7 +830,7 @@ func parseArguments(_ args: [String]) -> Config {
             print(helpText)
             exit(0)
         case "--version":
-            print("rdp-keepalive 1.8.0")
+            print("rdp-keepalive 1.8.3")
             exit(0)
         case "--interval":
             guard let value = parseSeconds(nextValue(arg)), value >= 1 else {

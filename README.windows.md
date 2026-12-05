@@ -129,6 +129,7 @@ Useful installer switches:
 | `-Anchor bottom-left\|top-left` | corner the measured offset is taken from |
 | `-At x,y`, `-AtWindowed x,y` | skip measuring and store these offsets |
 | `-IntervalMin t`, `-IntervalMax t` | cadence to store (also read from `INTERVAL_MIN`/`INTERVAL_MAX`) |
+| `-CriticalMax t` | ceiling for a cycle while you keep working (also `CRITICAL_MAX`) |
 | `-NoProbe` | do not offer to measure |
 | `-Startup` | skip Task Scheduler and install a Startup-folder shortcut |
 | `-Force` | store `--force` |
@@ -136,6 +137,14 @@ Useful installer switches:
 If Task Scheduler refuses the registration, the installer falls back to a
 Startup-folder shortcut on its own; `uninstall.ps1 -Purge` removes the task or
 shortcut, the installed binaries and the settings file.
+
+A short cadence is useful while checking the behaviour, and the ceiling has to
+come down with it or a typing pause will defer for the default 14 minutes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoProbe -Anchor top-left `
+    -At 61,83 -IntervalMin 10s -IntervalMax 30s -CriticalMax 60s
+```
 
 Re-running `install.ps1` stops the running service before replacing the
 binaries, then re-registers the task, so a reinstall interrupts clicking for a
