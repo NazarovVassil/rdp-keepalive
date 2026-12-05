@@ -328,6 +328,7 @@ namespace RdpKeepAlive
         public Anchor Anchor = Anchor.BottomLeft;
         public PointOffset At = new PointOffset(27, 18);
         public PointOffset AtWindowed = new PointOffset(27, 18);
+        public bool AtWindowedExplicit;
         public Native.POINT AbsolutePoint;
         public bool HasAbsolutePoint;
         public double Scale = 1.0;
@@ -419,6 +420,11 @@ namespace RdpKeepAlive
 
             o.ApplyEnvironment();
             o.Apply(args);
+
+            // A measured point is one point: unless the windowed offset was
+            // given explicitly, it applies to a windowed session too.
+            if (!o.AtWindowedExplicit)
+                o.AtWindowed = o.At;
 
             if (o.IntervalMinSeconds <= 0 || o.IntervalMaxSeconds <= 0)
                 throw new UsageException("intervals must be positive");
@@ -517,6 +523,7 @@ namespace RdpKeepAlive
                         break;
                     case "--at-windowed":
                         o.AtWindowed = ParseOffset(Value(), arg);
+                        o.AtWindowedExplicit = true;
                         break;
                     case "--point":
                         o.AbsolutePoint = ParsePoint(Value(), arg);
