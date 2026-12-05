@@ -13,8 +13,12 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 .\bin\rdp-keepalive.exe --sessions      # is a session visible and can it be clicked?
 .\bin\rdp-keepalive.exe --probe         # move the pointer to the target, no click
 .\bin\rdp-keepalive.exe --once          # one real click pair
-powershell -ExecutionPolicy Bypass -File .\install.ps1   # start the logon task
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Anchor top-left
 ```
+
+`install.ps1` measures the Start button with you — hover it in the connected
+session and press Enter — then remembers that point and starts the logon task.
+See [Remembered settings](#remembered-settings) for the file it writes.
 
 Stop it with:
 
@@ -25,10 +29,15 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 `ExecutionPolicy Bypass` is only needed on machines whose policy blocks local
 scripts; nothing here is signed.
 
-The build uses the C# compiler that ships with Windows
-(`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`) and targets .NET
+The build produces two binaries with the compiler that ships with Windows
+(`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`), targeting .NET
 Framework 4.8, which Windows 11 installs by default. No SDK, no NuGet, no
-runtime download.
+runtime download:
+
+| Binary | Purpose |
+|---|---|
+| `bin\rdp-keepalive.exe` | the tool |
+| `bin\rdp-keepalive-launcher.exe` | starts the tool with no console window; used by the task |
 
 ## How the point is computed
 
@@ -112,6 +121,78 @@ Get-ScheduledTask rdp-keepalive | Format-List State
 Create the task from a **normal** PowerShell or Terminal window. A restricted
 shell (for example an agent sandbox running at low integrity) cannot talk to the
 Task Scheduler and reports `Access denied`.
+
+Useful installer switches:
+
+| Switch | Meaning |
+|---|---|
+| `-Anchor bottom-left\|top-left` | corner the measured offset is taken from |
+| `-At x,y`, `-AtWindowed x,y` | skip measuring and store these offsets |
+| `-IntervalMin t`, `-IntervalMax t` | cadence to store (also read from `INTERVAL_MIN`/`INTERVAL_MAX`) |
+| `-NoProbe` | do not offer to measure |
+| `-Startup` | skip Task Scheduler and install a Startup-folder shortcut |
+| `-Force` | store `--force` |
+
+If Task Scheduler refuses the registration, the installer falls back to a
+Startup-folder shortcut on its own; `uninstall.ps1 -Purge` removes the task or
+shortcut, the installed binaries and the settings file.
+
+Re-running `install.ps1` stops the running service before replacing the
+binaries, then re-registers the task — which is why the log starts with a fresh
+`started` line afterwards.
+
+## Remembered settings
+
+The program reads its settings from `%LOCALAPPDATA%\rdp-keepalive\config`, which
+`install.ps1` writes, so a manual run needs no flags:
+
+```powershell
+& 'C:\Users\VNazarov\AppData\Local\Programs\rdp-keepalive\rdp-keepalive.exe' --probe
+```
+
+```ini
+# rdp-keepalive settings, written by install.ps1
+anchor=top-left
+at=61,83
+at-windowed=61,83
+interval-min=5m
+interval-max=10m
+```
+
+Precedence, lowest first: built-in defaults, that file, `INTERVAL_MIN` /
+`INTERVAL_MAX`, then command-line flags. `--config <path>` reads a different
+file; an explicit path that does not exist is an error rather than a silent
+fallback.
+
+A key is an option name without the leading dashes (`at-windowed=61,83`).
+`--sessions` states what is in effect and where it came from:
+
+```
+settings       anchor top-left, at 61,83, at-windowed 61,83 (from C:\Users\…\rdp-keepalive\config)
+```
+
+`(from defaults)` means no settings file was found.
+
+## What it records
+
+Service mode has no console, so every decision is appended to
+`%LOCALAPPDATA%\Programs\rdp-keepalive\rdp-keepalive.log` (next to the program;
+`%TEMP%` if that is not writable). One line per event, rotated past 1 MB:
+
+| Line | Meaning |
+|---|---|
+| `started: once\|service, anchor …, at …` | process start, mode and effective settings |
+| `waiting 412s` | the random interval for this cycle |
+| `deferring: waiting for 5s of quiet (…, 30s of budget left)` | input is active |
+| `interval budget spent, clicking without the quiet wait` | the cycle ran out of interval |
+| `quiet wait budget spent, clicking anyway` | the quiet wait ran out of budget |
+| `sent a click pair at 197,155` | input was injected at that point |
+| `skipped: target … is covered by another window` | something sits over the click point |
+| `skipped: no connected session window` | no session to keep alive |
+| `blocked: input injection was refused` | integrity level mismatch |
+
+An unhandled exception is written to the same file with its stack, which
+survives a console window that closes.
 
 ## Permissions: integrity levels, not Accessibility
 
@@ -220,18 +301,18 @@ list.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--anchor a` | `bottom-left` | Corner the offset is measured from (`top-left` for macOS-style layouts) |
+| `--anchor a` | `bottom-left` | Corner the offset is measured from (`top-left` for a taskbar along the top) |
 | `--at x,y` | `27,18` | Offset from the anchor when full screen |
-| `--at-windowed x,y` | `27,18` | Offset when windowed |
+| `--at-windowed x,y` | follows `--at` | Offset when windowed |
 | `--point x,y` | — | Absolute screen coordinate, overrides `--at` |
 | `--scale f` | `1` | Multiply the offset when the session is scaled |
 | `--gap sec` | `1` | Delay between the opening and closing click |
 | `--clicks n` | `2` | Clicks per cycle in `--mode click` |
 | `--interval-min t` | `5m` | Shortest random wait between cycles |
-| `--interval-max t` | `10m` | Longest random wait between cycles |
+| `--interval-max t` | `10m` | Longest random wait between cycles, and the cap on one cycle |
 | `--interval t` | — | Fixed wait, overrides the range |
 | `--idle t` | `5s` | Required input quiet before clicking; `0` disables the wait |
-| `--idle-timeout t` | interval max | Click anyway after waiting this long |
+| `--idle-timeout t` | interval max | Shorten the quiet window; it can never extend a cycle past `--interval-max` |
 | `--mode pair\|click\|move\|key` | `pair` | Action per cycle |
 | `--button left\|right\|middle` | `left` | Mouse button |
 | `--key k` | `shift` | Key used by `--mode key` |
@@ -243,9 +324,11 @@ list.
 | `--once` | — | One cycle, then exit |
 | `--probe` | — | Move the pointer to the target, no click |
 | `--capture` | — | Print pointer, session area and both offsets |
+| `--at-only` | — | With `--capture`: print just `x,y` for the anchor |
+| `--config path` | `%LOCALAPPDATA%\rdp-keepalive\config` | Settings file |
 | `--duration t` | — | Stop after this long |
 | `--force` | — | Skip the integrity-level check |
-| `--hide-console` | — | Hide the console window at startup (used by the logon task) |
+| `--hide-console` | — | Hide this console window at startup |
 | `--help` | — | Show the option list |
 
 macOS-only options are accepted so shared scripts do not break: `--titlebar` is
@@ -257,9 +340,9 @@ window · `4` skipped (target covered) · `1` usage error.
 
 ## Notes and caveats
 
-- **Start button location.** The defaults assume a bottom-left taskbar, which is
-  the Windows 11 default. Run `--probe` once and look at the screen before
-  trusting the timer; `--capture` gives exact numbers for anything unusual.
+- **Start button location.** Windows 11 centres its taskbar icons, so the Start
+  button is usually *not* in a corner: measure it. `install.ps1` does this as
+  part of installing, and `--capture` prints the number by hand.
 - **Focus.** A click activates the client window, so it takes focus from whatever
   you are doing. `--mode move` exercises the session without clicking.
 - **DPI and multi-monitor.** The process is per-monitor DPI aware and injects
@@ -270,5 +353,12 @@ window · `4` skipped (target covered) · `1` usage error.
   process, `--sessions` and `--client-executable` cover it.
 - **Sleep.** A sleeping machine still drops the session; Windows' own power plan
   or `powercfg` is the equivalent of macOS's `caffeinate`.
-- **Rebuilding** replaces the exe. Because the task stores the exe path, a
-  rebuild is picked up at the next start; no permission has to be re-granted.
+- **Rebuilding** replaces the binaries in `bin\`. The installed copy in
+  `%LOCALAPPDATA%\Programs\rdp-keepalive` only changes when you run
+  `install.ps1` again, and the task picks that copy up then; no permission has to
+  be re-granted.
+- **A session must be visible.** A minimised client is skipped rather than
+  restored, because restoring would steal focus.
+- **Reinstalling stops the service.** The installer stops the task and any
+  surviving process before replacing the binaries, so plan for a short gap where
+  nothing clicks.

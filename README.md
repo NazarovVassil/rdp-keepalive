@@ -24,9 +24,21 @@ The window is rediscovered on every cycle, so moving or resizing it is fine.
 The Windows build needs nothing installed beyond Windows itself: it compiles
 with the C# compiler that ships in `%WINDIR%\Microsoft.NET\Framework64` and
 targets the .NET Framework 4.8 runtime Windows 11 already has. It clicks the
-same Start button, but measures the offset from the bottom-left corner of the
-session while the Windows 11 taskbar centres its icons, so the installer
-measures the button instead of assuming a position.
+same Start button, but measures the offset from the session corner while the
+Windows 11 taskbar centres its icons, so the installer measures the button
+instead of assuming a position.
+
+On Windows, start here:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Anchor top-left
+```
+
+[`README.windows.md`](README.windows.md) covers measuring the button, the
+remembered settings file, the log, and the integrity-level rule that replaces
+the macOS Accessibility grant. Prebuilt Windows binaries are attached to
+[releases](https://github.com/NazarovVassil/rdp-keepalive/releases).
 
 ## Quick start
 
