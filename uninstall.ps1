@@ -1,0 +1,32 @@
+# Stop and remove the rdp-keepalive logon task.
+#
+#   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+#   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -Purge   (also deletes bin\)
+
+param(
+    [switch]$Purge
+)
+
+$ErrorActionPreference = 'Continue'
+$TaskName = 'rdp-keepalive'
+
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Write-Host "removed task '$TaskName'"
+}
+else {
+    Write-Host "no task named '$TaskName'"
+}
+
+# Nothing should outlive the task; a stray process would keep clicking.
+Get-Process -Name 'rdp-keepalive' -ErrorAction SilentlyContinue | Stop-Process -Force
+Write-Host 'stopped any running rdp-keepalive process'
+
+if ($Purge) {
+    $bin = Join-Path $PSScriptRoot 'bin'
+    if (Test-Path -LiteralPath $bin) {
+        Remove-Item -LiteralPath $bin -Recurse -Force
+        Write-Host "removed $bin"
+    }
+}
