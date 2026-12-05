@@ -192,18 +192,25 @@ clicked: restoring it would steal focus, so the tool skips the cycle instead.
 ## Timing and mouse-awareness
 
 Each cycle picks a fresh uniform random wait between `--interval-min` and
-`--interval-max` (defaults `5m` and `10m`), writes the chosen wait to stderr,
-then performs the click pair. Durations accept plain seconds or an `s`/`m`/`h`
+`--interval-max` (defaults `5m` and `10m`), records the chosen wait, then
+performs the click pair. Durations accept plain seconds or an `s`/`m`/`h`
 suffix.
 
 Before clicking the tool requires **5 seconds without input**, measured through
 `GetLastInputInfo`. That API counts mouse *and* keyboard input, which is a
 deliberate difference from macOS (mouse only): if you are typing, the click
-waits. The wait is capped by `--idle-timeout` (default: the maximum interval),
-after which it clicks anyway so the session cannot time out while you are busy.
+waits.
 
-`--once` performs one cycle immediately, without the initial wait; the service
-mode waits first.
+The quiet wait is not extra time on top of the interval. One cycle owns a budget
+of `--interval-max`, and the quiet wait may only spend what the interval wait
+left of it: with the defaults, a cycle that waited 9 minutes for the interval
+has 1 minute left to wait for quiet, then clicks regardless. `--idle-timeout`
+can shorten that window but never extend it past `--interval-max`, so no cycle
+can run longer than the maximum interval. The record says which rule fired —
+`interval budget spent` or `quiet wait budget spent`.
+
+`--once` performs one cycle immediately, without the initial interval wait,
+under the same budget rule.
 
 ## Options
 

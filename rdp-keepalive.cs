@@ -1132,6 +1132,11 @@ namespace RdpKeepAlive
                     wait = Math.Max(0, Math.Min(wait, remaining));
                 }
 
+                // The cycle budget starts here: the interval wait and the
+                // mouse-quiet wait share it, so one cycle never takes longer
+                // than --interval-max.
+                DateTime cycleStart = DateTime.UtcNow;
+
                 if (!options.Once && wait > 0)
                 {
                     Record(string.Format(
@@ -1142,7 +1147,7 @@ namespace RdpKeepAlive
                         return 0;
                 }
 
-                int result = RunCycle(options, random);
+                int result = RunCycle(options, cycleStart);
                 if (options.Once)
                     return result;
 
@@ -1179,7 +1184,7 @@ namespace RdpKeepAlive
             }
         }
 
-        private static int RunCycle(Options options, Random random)
+        private static int RunCycle(Options options, DateTime cycleStart)
         {
             WindowInfo window = PickWindow(options);
             if (window == null)
@@ -1200,7 +1205,7 @@ namespace RdpKeepAlive
                 return 2;
             }
 
-            if (!WaitForMouseQuiet(options))
+            if (!WaitForMouseQuiet(options, cycleStart))
                 return 4;
 
             // Re-resolve the window: it may have moved, been resized or closed
@@ -1262,10 +1267,23 @@ namespace RdpKeepAlive
             return 0;
         }
 
-        private static bool WaitForMouseQuiet(Options options)
+        private static bool WaitForMouseQuiet(Options options, DateTime cycleStart)
         {
             if (options.IdleSeconds <= 0)
                 return true;
+
+            // The quiet wait shares the cycle budget with the interval wait: it
+            // may only use what is left of --interval-max, and an explicit
+            // --idle-timeout can shorten that but never extend past it.
+            double elapsed = (DateTime.UtcNow - cycleStart).TotalSeconds;
+            double remaining = Math.Max(0, options.IntervalMaxSeconds - elapsed);
+            double budget = Math.Min(options.IdleTimeout, remaining);
+
+            if (budget <= 0)
+            {
+                Record("interval budget spent, clicking without the quiet wait");
+                return true;
+            }
 
             DateTime started = DateTime.UtcNow;
             bool announced = false;
@@ -1280,15 +1298,16 @@ namespace RdpKeepAlive
                 {
                     Record(string.Format(
                         CultureInfo.InvariantCulture,
-                        "deferring: waiting for {0:0}s of quiet (last input {1:0.0}s ago)",
+                        "deferring: waiting for {0:0}s of quiet (last input {1:0.0}s ago, {2:0}s of budget left)",
                         options.IdleSeconds,
-                        quiet));
+                        quiet,
+                        budget));
                     announced = true;
                 }
 
-                if ((DateTime.UtcNow - started).TotalSeconds >= options.IdleTimeout)
+                if ((DateTime.UtcNow - started).TotalSeconds >= budget)
                 {
-                    Record("mouse still active, clicking anyway");
+                    Record("quiet wait budget spent, clicking anyway");
                     return true;
                 }
 
