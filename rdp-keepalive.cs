@@ -16,6 +16,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -630,6 +631,94 @@ namespace RdpKeepAlive
 
         private static int Main(string[] args)
         {
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+            {
+                LogCrash(e.ExceptionObject);
+            };
+
+            try
+            {
+                return Run(args);
+            }
+            catch (Exception error)
+            {
+                LogCrash(error);
+                try
+                {
+                    Console.Error.WriteLine("rdp-keepalive: " + error.GetType().Name + ": " + error.Message);
+                    Console.Error.WriteLine("  details written to " + LogPath());
+                }
+                catch (Exception)
+                {
+                }
+
+                return 1;
+            }
+        }
+
+        // A scheduled task can start this program with no usable standard
+        // handles, where writing a status line throws instead of being ignored.
+        private static void ProtectConsole()
+        {
+            try
+            {
+                Console.Error.Write(string.Empty);
+                Console.Out.Write(string.Empty);
+            }
+            catch (Exception)
+            {
+                Console.SetOut(TextWriter.Null);
+                Console.SetError(TextWriter.Null);
+            }
+        }
+
+        private static string LogPath()
+        {
+            try
+            {
+                string location = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                string directory = Path.GetDirectoryName(location);
+                if (!string.IsNullOrEmpty(directory))
+                    return Path.Combine(directory, "rdp-keepalive.log");
+            }
+            catch (Exception)
+            {
+            }
+
+            return Path.Combine(Path.GetTempPath(), "rdp-keepalive.log");
+        }
+
+        private static void LogCrash(object error)
+        {
+            try
+            {
+                string path = LogPath();
+                try
+                {
+                    FileInfo info = new FileInfo(path);
+                    if (info.Exists && info.Length > 1024 * 1024)
+                        File.Delete(path);
+                }
+                catch (Exception)
+                {
+                }
+
+                File.AppendAllText(
+                    path,
+                    DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) +
+                    " " +
+                    error +
+                    Environment.NewLine);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static int Run(string[] args)
+        {
+            ProtectConsole();
+
             Options options;
             try
             {
