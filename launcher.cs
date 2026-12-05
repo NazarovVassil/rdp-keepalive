@@ -40,8 +40,14 @@ internal static class Launcher
             start.CreateNoWindow = true;
             start.WorkingDirectory = Path.GetDirectoryName(program);
 
-            Process.Start(start);
-            return 0;
+            using (Process child = Process.Start(start))
+            {
+                // Stay alive for as long as the service does. Task Scheduler ties
+                // the task's lifetime to this process and tears the job down when
+                // it exits, so returning early would kill the service mid-wait.
+                child.WaitForExit();
+                return child.ExitCode;
+            }
         }
         catch (Exception)
         {
