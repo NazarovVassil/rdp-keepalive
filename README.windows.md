@@ -46,8 +46,10 @@ The **session area** is the exact area the remote desktop paints into:
   chrome.
 
 The **anchor** is the corner the offset is measured from. It defaults to
-`bottom-left`, because on Windows 10/11 the Start button sits in the
-bottom-left corner of the taskbar:
+`bottom-left`, because the taskbar lives at the bottom of the Windows desktop.
+Windows 11 centres its taskbar icons by default, though, so the Start button is
+*not* in the corner — measure it rather than trusting the defaults:
+`install.ps1` does this for you, and `--capture` prints the number by hand.
 
 | Mode | Offset | Default |
 |---|---|---|

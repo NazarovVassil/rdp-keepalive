@@ -24,8 +24,9 @@ The window is rediscovered on every cycle, so moving or resizing it is fine.
 The Windows build needs nothing installed beyond Windows itself: it compiles
 with the C# compiler that ships in `%WINDIR%\Microsoft.NET\Framework64` and
 targets the .NET Framework 4.8 runtime Windows 11 already has. It clicks the
-same Start button, but measures the offset from the bottom-left corner, because
-that is where the Windows 11 taskbar puts it.
+same Start button, but measures the offset from the bottom-left corner of the
+session while the Windows 11 taskbar centres its icons, so the installer
+measures the button instead of assuming a position.
 
 ## Quick start
 

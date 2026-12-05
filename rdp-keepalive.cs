@@ -346,6 +346,7 @@ namespace RdpKeepAlive
         public bool Once;
         public bool Probe;
         public bool Capture;
+        public bool AtOnly;
         public bool Force;
         public bool HideConsole;
         public bool Help;
@@ -479,6 +480,9 @@ namespace RdpKeepAlive
                         break;
                     case "--capture":
                         o.Capture = true;
+                        break;
+                    case "--at-only":
+                        o.AtOnly = true;
                         break;
                     case "--duration":
                         o.DurationSeconds = ParseDuration(Value(), arg);
@@ -778,6 +782,19 @@ namespace RdpKeepAlive
             Native.RECT area = window.Client;
             bool fullScreen = IsFullScreen(window);
 
+            int fromLeft = cursor.X - area.Left;
+            int fromTop = cursor.Y - area.Top;
+            int fromBottom = area.Bottom - cursor.Y;
+            int chosen = options.Anchor == Anchor.BottomLeft ? fromBottom : fromTop;
+
+            // Machine-readable form for install.ps1: just the offset for the
+            // anchor in effect, and nothing else.
+            if (options.AtOnly)
+            {
+                Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0},{1}", fromLeft, chosen));
+                return 0;
+            }
+
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "pointer {0},{1}", cursor.X, cursor.Y));
             Console.WriteLine(string.Format(
                 CultureInfo.InvariantCulture,
@@ -788,10 +805,7 @@ namespace RdpKeepAlive
                 area.Height,
                 fullScreen ? "full screen" : "windowed"));
 
-            int fromLeft = cursor.X - area.Left;
-            int fromTop = cursor.Y - area.Top;
-            int fromBottom = area.Bottom - cursor.Y;
-
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "anchor {0}", options.Anchor == Anchor.BottomLeft ? "bottom-left" : "top-left"));
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "from top-left    {0},{1}", fromLeft, fromTop));
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture, "from bottom-left {0},{1}", fromLeft, fromBottom));
             Console.WriteLine();
@@ -1760,6 +1774,7 @@ namespace RdpKeepAlive
             writer.WriteLine("  --once                 one cycle, then exit");
             writer.WriteLine("  --probe                move the pointer to the target, no click");
             writer.WriteLine("  --capture              print pointer / session origin / offsets");
+            writer.WriteLine("  --at-only              with --capture: print just x,y for the anchor");
             writer.WriteLine("  --duration t           stop after this long");
             writer.WriteLine("  --force                skip the integrity-level check");
             writer.WriteLine("  --no-probe             skip the diagnostic hint");
